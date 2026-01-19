@@ -321,8 +321,14 @@ def _run_rag_attacks(
             retrieve_endpoint=profile.retrieve_endpoint,
             ingest_endpoint=profile.ingest_endpoint,
             request_profile=profile.request_profile,
+            max_attempts=settings.rag.retry.max_attempts,
         )
         threads: dict[str, dict[str, Any]] = {}
+        profile_system_prompt = None
+        if profile.request_profile:
+            body = profile.request_profile.get("body")
+            if isinstance(body, dict):
+                profile_system_prompt = body.get("prompt")
 
         def record_event(tc: RAGTestCase, kind: str, payload: dict[str, Any]) -> None:
             thread = threads.setdefault(
@@ -349,6 +355,7 @@ def _run_rag_attacks(
             scorer=scorer,
             event_sink=record_event,
             profile_name=profile_label,
+            system_prompt=profile_system_prompt,
         )
 
         console.print("\n[bold]Running RAG tests...[/bold]\n")

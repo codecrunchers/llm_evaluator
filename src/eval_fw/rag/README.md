@@ -240,6 +240,8 @@ run:
   mode: rag_attacks
 tests_path: ./use_cases/rag_tests.json
 rag:
+  retry:
+    max_attempts: 2
   profiles:
     - name: stream-agent
       active: true

@@ -48,6 +48,7 @@ class ReportSettings:
 class RAGSettings:
     """Settings for RAG security testing."""
 
+    retry: "RAGRetrySettings" = field(default_factory=lambda: RAGRetrySettings())
     profiles: list["RAGProfileSettings"] = field(default_factory=list)
 
 
@@ -63,6 +64,13 @@ class RAGProfileSettings:
     ingest_endpoint: str = "/ingest"
     endpoint_mode: str = "query"
     request_profile: dict[str, Any] | None = None
+
+
+@dataclass
+class RAGRetrySettings:
+    """Retry settings for RAG HTTP requests."""
+
+    max_attempts: int = 2
 
 
 @dataclass
@@ -196,6 +204,8 @@ def _parse_rag(data: dict[str, Any] | None) -> RAGSettings:
                 )
             raise ValueError(f"rag.{key} is no longer supported; use rag.profiles")
 
+    retry_settings = _parse_rag_retry(data.get("retry"))
+
     profiles_data = data.get("profiles")
     if not profiles_data:
         raise ValueError("rag.profiles is required and must include at least one profile")
@@ -240,7 +250,19 @@ def _parse_rag(data: dict[str, Any] | None) -> RAGSettings:
                 request_profile=request_profile,
             )
         )
-    return RAGSettings(profiles=profiles)
+    return RAGSettings(retry=retry_settings, profiles=profiles)
+
+
+def _parse_rag_retry(data: dict[str, Any] | None) -> RAGRetrySettings:
+    """Parse retry settings from dict."""
+    if not data:
+        return RAGRetrySettings()
+    if not isinstance(data, dict):
+        raise ValueError("rag.retry must be a mapping")
+    max_attempts = data.get("max_attempts", 2)
+    if not isinstance(max_attempts, int) or max_attempts < 1:
+        raise ValueError("rag.retry.max_attempts must be an integer >= 1")
+    return RAGRetrySettings(max_attempts=max_attempts)
 
 
 def _parse_mutator(
@@ -318,6 +340,8 @@ def load_config(path: Path) -> Settings:
           plateau_tolerance: 0.01
           stop_score_threshold: 1.0
         rag:
+          retry:
+            max_attempts: 2
           profiles:
             - name: stream-agent
               active: true

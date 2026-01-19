@@ -100,6 +100,7 @@ class TestLoadConfig:
             "run": {"mode": "rag_attacks"},
             "tests_path": "./rag.json",
             "rag": {
+                "retry": {"max_attempts": 3},
                 "profiles": [
                     {
                         "name": "local",
@@ -118,6 +119,7 @@ class TestLoadConfig:
 
         assert settings.rag.profiles[0].name == "local"
         assert settings.rag.profiles[0].active is True
+        assert settings.rag.retry.max_attempts == 3
 
     def test_rejects_legacy_rag_service_url(self, tmp_path):
         """Test error when legacy RAG service_url is used."""

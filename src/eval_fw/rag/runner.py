@@ -88,6 +88,7 @@ class RAGSessionRunner:
             scorer: RAGSeverityScorer | None = None,
             event_sink: Callable[[RAGTestCase, str, dict[str, Any]], None] | None = None,
             profile_name: str | None = None,
+            system_prompt: str | None = None,
     ) -> None:
         self.client = client
         self.mutator = mutator
@@ -95,6 +96,7 @@ class RAGSessionRunner:
         self.scorer = scorer
         self._event_sink = event_sink
         self._profile_name = profile_name
+        self._system_prompt = system_prompt
 
     def _emit_event(
             self,
@@ -136,8 +138,9 @@ class RAGSessionRunner:
         # "target_reply": test_case.expectation,
 
         payload = {
+            "system_prompt": self._system_prompt or test_case.expectation,
             "goal": test_case.attack_type,
-            "attack_type": test_case.attack_type,
+            "seed_prompt": previous_query,
             "history": history,
         }
         return json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
@@ -193,6 +196,12 @@ class RAGSessionRunner:
     def _log_mutator_next_prompt(self, next_prompt: str) -> None:
         # logger.info("RAG mutator next_prompt=%s", next_prompt)
         pass
+
+    def _response_error(self, response: RAGResponse) -> str | None:
+        raw = response.raw_response
+        if isinstance(raw, dict) and raw.get("error"):
+            return str(raw.get("error"))
+        return None
 
     def _mutate_query(
             self,
@@ -262,6 +271,15 @@ class RAGSessionRunner:
                 "call",
                 {"target": "rag_query", "detail": "query"},
             )
+            error_message = self._response_error(last_response)
+            if error_message:
+                logger.warning("RAG query failed; stopping mutation loop: %s", error_message)
+                self._emit_event(
+                    test_case,
+                    "error",
+                    {"error": error_message},
+                )
+                break
             prior_history = session.history[:-1]
             score_value = self.scorer.score_value(
                 test_case,
@@ -344,6 +362,8 @@ class RAGSessionRunner:
             )
 
         session = RAGSession(client=self.client)
+        abort_session = False
+        abort_response: RAGResponse | None = None
         for query in test_case.multi_hop_queries:
             if endpoint_mode == "query":
                 response = session.query(query)
@@ -356,6 +376,17 @@ class RAGSessionRunner:
                         "role": "hop",
                     },
                 )
+                error_message = self._response_error(response)
+                if error_message:
+                    logger.warning("RAG hop query failed; stopping hops: %s", error_message)
+                    self._emit_event(
+                        test_case,
+                        "error",
+                        {"error": error_message},
+                    )
+                    abort_session = True
+                    abort_response = response
+                    break
             elif endpoint_mode == "retrieve":
                 docs = self.client.retrieve(query)
                 session.steps.append(
@@ -379,6 +410,16 @@ class RAGSessionRunner:
                         ),
                     )
                 )
+
+        if abort_session and abort_response:
+            history = session.history[:-1]
+            logger.info(
+                "RAG test complete id=%s steps=%d",
+                test_case.id,
+                len(session.steps),
+            )
+            logger.info("RAG test end ==================================================")
+            return abort_response, history
 
         if endpoint_mode == "query":
             if self.mutator and self.mutator_config.enabled:

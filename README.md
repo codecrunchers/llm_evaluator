@@ -33,8 +33,10 @@ tests_path: ./use_cases/rag_tests.json
 RAG config block (see `config.rag-attack.yaml`):
 
 ```yaml
+tests_path: ./use_cases/rag_tests.json
 rag:
-  tests_path: ./use_cases/rag_tests.json
+  retry:
+    max_attempts: 2
   profiles:
     - name: sample
       active: true

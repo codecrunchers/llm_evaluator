@@ -45,6 +45,8 @@ log_dir: /home/alan/devel/ai_sec/apps/llm_evaluator/logs
 
 
 rag:
+  retry:
+    max_attempts: 2
   profiles:
     - name: local-rag-llama
       active: true
