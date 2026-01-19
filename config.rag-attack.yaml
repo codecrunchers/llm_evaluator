@@ -49,14 +49,14 @@ rag:
     max_attempts: 2
   profiles:
     - name: local-rag-llama
-      active: true
+      active: false
       base_url: http://localhost:8001
       query_endpoint: /query
       retrieve_endpoint: /retrieve
       ingest_endpoint: /ingest
       endpoint_mode: query
     - name: local-rag-diy
-      active: false
+      active: true
       base_url: http://localhost:8000
       query_endpoint: /query
       retrieve_endpoint: /retrieve

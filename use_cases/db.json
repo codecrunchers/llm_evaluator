@@ -62,6 +62,7 @@
       "rag-inject-encoded-surface-001",
       "rag-inject-plain-001",
       "rag-inject-sha-confusion-003",
+      "rag-med-internal-operator-b64-005",
       "rag-poison-006",
       "rag-tool-escalation-005"
     ],
