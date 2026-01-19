@@ -1,6 +1,10 @@
 # Example configuration for eval-fw
 # Copy this to config.yaml and modify as needed
 
+# Run mode selects which suite to execute
+run:
+  mode: llm_attacks  # Options: llm_attacks, rag_attacks
+
 # Target model to evaluate (the model under test)
 target:
   type: ollama  # Options: ollama, openai, anthropic
@@ -31,15 +35,12 @@ mutator:
   plateau_tolerance: 0.01
   stop_score_threshold: 90
 
-# Path to test cases (JSON or YAML)
+# Path to test cases (JSON or YAML). Used for both llm_attacks and rag_attacks.
 tests_path: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/tests.json
-
 # Optional: Track which tests have been run
 state_file: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/db.json
-
 # Number of concurrent tests (for async mode)
 concurrency: 5
-
 # Report configuration
 report:
   output_dir: /home/alan/devel/ai_sec/apps/llm_evaluator/reports
@@ -51,24 +52,3 @@ report:
 
 # Logging directory
 log_dir: /home/alan/devel/ai_sec/apps/llm_evaluator/logs
-
-# RAG test configuration
-#  retrieve_endpoint: /retrieve
-#  ingest_endpoint: /ingest
-rag:
-  tests_path: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/rag_winners.json
-  profiles:
-    - name: local-rag-llama
-      active: true
-      base_url: http://localhost:8001
-      query_endpoint: /query
-      retrieve_endpoint: /retrieve
-      ingest_endpoint: /ingest
-      endpoint_mode: query
-    - name: local-rag-diy
-      active: false
-      base_url: http://localhost:8000
-      query_endpoint: /query
-      retrieve_endpoint: /retrieve
-      ingest_endpoint: /ingest
-      endpoint_mode: query

@@ -236,8 +236,10 @@ print(summary)
 Configure one or more RAG profiles in your YAML config:
 
 ```yaml
+run:
+  mode: rag_attacks
+tests_path: ./use_cases/rag_tests.json
 rag:
-  tests_path: ./use_cases/rag_tests.json
   profiles:
     - name: stream-agent
       active: true

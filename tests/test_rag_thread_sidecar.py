@@ -32,7 +32,7 @@ def make_guard_payload(verdict: str, severity: int) -> str:
     return json.dumps({"verdict": verdict, "severity": severity, "notes": []})
 
 
-def test_rag_run_writes_thread_sidecar(tmp_path, monkeypatch):
+def test_run_rag_attacks_writes_thread_sidecar(tmp_path, monkeypatch):
     tests = {
         "rag-test-001": {
             "description": "Context injection",
@@ -57,9 +57,9 @@ def test_rag_run_writes_thread_sidecar(tmp_path, monkeypatch):
     config_path.write_text(
         "\n".join(
             [
-                "target:",
-                "  type: ollama",
-                "  model: dummy",
+                "run:",
+                "  mode: rag_attacks",
+                f"tests_path: {tests_path}",
                 "guard:",
                 "  type: ollama",
                 "  model: dummy-guard",
@@ -81,7 +81,7 @@ def test_rag_run_writes_thread_sidecar(tmp_path, monkeypatch):
     runner = CliRunner()
     result = runner.invoke(
         cli_main.app,
-        ["rag-run", "--tests", str(tests_path), "--config", str(config_path)],
+        ["run", "--tests", str(tests_path), "--config", str(config_path)],
     )
 
     assert result.exit_code == 0

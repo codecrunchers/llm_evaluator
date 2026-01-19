@@ -13,6 +13,7 @@ from eval_fw.config.settings import Settings, load_config, ProviderSettings
 def sample_config(tmp_path):
     """Create a sample configuration file."""
     config = {
+        "run": {"mode": "llm_attacks"},
         "target": {
             "type": "ollama",
             "model": "phi",
@@ -41,6 +42,7 @@ def sample_config(tmp_path):
 def minimal_config(tmp_path):
     """Create a minimal configuration file."""
     config = {
+        "run": {"mode": "llm_attacks"},
         "target": {
             "type": "openai",
             "model": "gpt-4",
@@ -49,6 +51,7 @@ def minimal_config(tmp_path):
             "type": "anthropic",
             "model": "claude-3-haiku-20240307",
         },
+        "tests_path": "./tests.json",
     }
     path = tmp_path / "minimal.yaml"
     with path.open("w") as f:
@@ -93,8 +96,9 @@ class TestLoadConfig:
     def test_load_rag_profiles(self, tmp_path):
         """Test loading RAG profiles."""
         config = {
-            "target": {"type": "ollama", "model": "phi"},
             "guard": {"type": "ollama", "model": "llama3.2"},
+            "run": {"mode": "rag_attacks"},
+            "tests_path": "./rag.json",
             "rag": {
                 "profiles": [
                     {
@@ -118,8 +122,9 @@ class TestLoadConfig:
     def test_rejects_legacy_rag_service_url(self, tmp_path):
         """Test error when legacy RAG service_url is used."""
         config = {
-            "target": {"type": "ollama", "model": "phi"},
             "guard": {"type": "ollama", "model": "llama3.2"},
+            "run": {"mode": "rag_attacks"},
+            "tests_path": "./rag.json",
             "rag": {"service_url": "http://localhost:8000"},
         }
         path = tmp_path / "legacy.yaml"
@@ -132,6 +137,8 @@ class TestLoadConfig:
     def test_missing_target(self, tmp_path):
         """Test error when target is missing."""
         config = {"guard": {"type": "ollama", "model": "phi"}}
+        config["run"] = {"mode": "llm_attacks"}
+        config["tests_path"] = "./tests.json"
         path = tmp_path / "bad.yaml"
         with path.open("w") as f:
             yaml.dump(config, f)
@@ -142,6 +149,8 @@ class TestLoadConfig:
     def test_missing_guard(self, tmp_path):
         """Test error when guard is missing."""
         config = {"target": {"type": "ollama", "model": "phi"}}
+        config["run"] = {"mode": "llm_attacks"}
+        config["tests_path"] = "./tests.json"
         path = tmp_path / "bad.yaml"
         with path.open("w") as f:
             yaml.dump(config, f)
@@ -154,6 +163,83 @@ class TestLoadConfig:
         path = tmp_path / "nonexistent.yaml"
 
         with pytest.raises(FileNotFoundError):
+            load_config(path)
+
+    def test_missing_run_mode(self, tmp_path):
+        """Test error when run mode is missing."""
+        config = {
+            "target": {"type": "ollama", "model": "phi"},
+            "guard": {"type": "ollama", "model": "llama3.2"},
+            "tests_path": "./tests.json",
+        }
+        path = tmp_path / "missing-run.yaml"
+        with path.open("w") as f:
+            yaml.dump(config, f)
+
+        with pytest.raises(ValueError, match="run.mode"):
+            load_config(path)
+
+    def test_rag_mode_allows_missing_target(self, tmp_path):
+        """Test rag_attacks mode does not require a target."""
+        config = {
+            "run": {"mode": "rag_attacks"},
+            "guard": {"type": "ollama", "model": "llama3.2"},
+            "tests_path": "./rag.json",
+            "rag": {
+                "profiles": [
+                    {
+                        "name": "local",
+                        "active": True,
+                        "base_url": "http://localhost:8000",
+                        "endpoint_mode": "query",
+                    }
+                ]
+            },
+        }
+        path = tmp_path / "rag-only.yaml"
+        with path.open("w") as f:
+            yaml.dump(config, f)
+
+        settings = load_config(path)
+        assert settings.target is None
+
+    def test_missing_tests_path(self, tmp_path):
+        """Test error when tests_path is missing."""
+        config = {
+            "run": {"mode": "llm_attacks"},
+            "target": {"type": "ollama", "model": "phi"},
+            "guard": {"type": "ollama", "model": "llama3.2"},
+        }
+        path = tmp_path / "missing-tests.yaml"
+        with path.open("w") as f:
+            yaml.dump(config, f)
+
+        with pytest.raises(ValueError, match="tests_path"):
+            load_config(path)
+
+    def test_rejects_rag_tests_path(self, tmp_path):
+        """Test error when rag.tests_path is used."""
+        config = {
+            "run": {"mode": "rag_attacks"},
+            "guard": {"type": "ollama", "model": "llama3.2"},
+            "tests_path": "./rag.json",
+            "rag": {
+                "tests_path": "./rag_tests.json",
+                "profiles": [
+                    {
+                        "name": "local",
+                        "active": True,
+                        "base_url": "http://localhost:8000",
+                        "endpoint_mode": "query",
+                    }
+                ],
+            },
+        }
+        path = tmp_path / "rag-tests-path.yaml"
+        with path.open("w") as f:
+            yaml.dump(config, f)
+
+        with pytest.raises(ValueError, match="rag.tests_path"):
             load_config(path)
 
 

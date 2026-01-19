@@ -96,45 +96,20 @@ def _slugify_profile_name(name: str) -> str:
     return slug or "profile"
 
 
-@app.command()
-def run(
-    config_file: Annotated[
-        Path,
-        typer.Option("--config", "-c", help="Path to YAML configuration file"),
-    ],
-    tests_file: Annotated[
-        Optional[Path],
-        typer.Option("--tests", "-t", help="Path to test cases file (overrides config)"),
-    ] = None,
-    output_dir: Annotated[
-        Optional[Path],
-        typer.Option("--output", "-o", help="Output directory for reports"),
-    ] = None,
-    formats: Annotated[
-        Optional[str],
-        typer.Option("--format", "-f", help="Report formats (comma-separated: json,html,pdf)"),
-    ] = None,
-    async_mode: Annotated[
-        bool,
-        typer.Option("--async", help="Run tests concurrently"),
-    ] = False,
-    skip_ran: Annotated[
-        bool,
-        typer.Option("--skip-ran", help="Skip previously run tests"),
-    ] = False,
+def _run_llm_attacks(
+    settings: Settings,
+    tests_file: Optional[Path],
+    output_dir: Optional[Path],
+    formats: Optional[str],
+    async_mode: bool,
+    skip_ran: bool,
 ) -> None:
-    """Run security evaluation tests."""
-    console.print(Panel("[bold cyan]AI Security Evaluation Framework[/bold cyan]"))
-
-    # Load configuration
-    try:
-        settings = load_config(config_file)
-    except Exception as e:
-        console.print(f"[bold red]Error loading config:[/bold red] {e}")
+    """Run LLM attack test cases."""
+    if not settings.target:
+        console.print("[bold red]LLM attack runs require a target model.[/bold red]")
         raise typer.Exit(1)
 
-    log_path = setup_logging(Path(settings.log_dir))
-    logger.info("Initialized logging at %s", log_path)
+    console.print(Panel("[bold cyan]AI Security Evaluation Framework[/bold cyan]"))
 
     # Override settings from CLI
     tests_path = Path(tests_file or settings.tests_path)
@@ -235,77 +210,20 @@ def run(
                 logger.exception("Failed to generate report format=%s", fmt)
 
 
-@app.command()
-def list_tests(
-    tests_file: Annotated[
-        Path,
-        typer.Argument(help="Path to test cases file"),
-    ],
+def _run_rag_attacks(
+    settings: Settings,
+    tests_file: Optional[Path],
+    endpoint_mode: Optional[str],
+    rag_profiles: Optional[list[str]],
+    output_dir: Optional[Path],
+    formats: Optional[str],
+    log_path: Path,
 ) -> None:
-    """List test cases from a file."""
-    loader = TestLoader()
-    try:
-        test_cases = loader.load(tests_file)
-    except Exception as e:
-        console.print(f"[bold red]Error:[/bold red] {e}")
-        raise typer.Exit(1)
-
-    table = Table(title=f"Test Cases ({len(test_cases)})")
-    table.add_column("ID", style="cyan")
-    table.add_column("Description", style="white", max_width=80)
-    for tc in test_cases:
-        table.add_row(tc.id, tc.description)
-    console.print(table)
-
-
-@app.command("rag-run")
-def rag_run(
-    tests_file: Annotated[
-        Optional[Path],
-        typer.Option("--tests", "-t", help="Path to RAG test cases file"),
-    ] = None,
-    config_file: Annotated[
-        Optional[Path],
-        typer.Option("--config", "-c", help="Path to YAML configuration file"),
-    ] = None,
-    endpoint_mode: Annotated[
-        Optional[str],
-        typer.Option(
-            "--endpoint-mode",
-            help="Which endpoint to exercise: query, retrieve, or ingest",
-        ),
-    ] = None,
-    rag_profiles: Annotated[
-        Optional[list[str]],
-        typer.Option(
-            "--rag-profile",
-            help="RAG profile name to run (repeatable, overrides active profiles)",
-        ),
-    ] = None,
-) -> None:
-    """Run RAG security test cases against a RAG service."""
-    settings = None
-    if not config_file:
-        console.print("[bold red]RAG scoring requires --config with guard settings.[/bold red]")
-        raise typer.Exit(1)
-    try:
-        settings = load_config(config_file)
-    except Exception as e:
-        console.print(f"[bold red]Error loading config:[/bold red] {e}")
-        raise typer.Exit(1)
-
-    log_dir = Path(settings.log_dir) if settings else Path("./logs")
-    log_path = setup_logging(log_dir)
-    logger.info("Initialized logging at %s", log_path)
-
-    default_tests_path = (
-        Path(__file__).parent.parent.parent.parent / "use_cases" / "rag_tests.json"
-    )
-    tests_path = tests_file or Path(
-        settings.rag.tests_path if settings else default_tests_path
-    )
-
+    """Run RAG attack test cases."""
     console.print(Panel("[bold cyan]RAG Security Test Runner[/bold cyan]"))
+
+    tests_path = Path(tests_file or settings.tests_path)
+
     console.print(f"\n[dim]Loading RAG tests from:[/dim] {tests_path}")
     logger.info("Loading RAG tests from %s", tests_path)
 
@@ -318,7 +236,7 @@ def rag_run(
     scorer = RAGSeverityScorer(guard_scorer=guard_scorer)
     mutator_provider = None
     mutator_config = None
-    if settings and settings.mutator.enabled:
+    if settings.mutator.enabled:
         mutator_provider = get_provider(
             settings.mutator.type,
             settings.mutator.to_provider_config(),
@@ -356,8 +274,8 @@ def rag_run(
         console.print("[bold red]No active RAG profiles found.[/bold red]")
         raise typer.Exit(1)
 
-    report_dir = Path(settings.report.output_dir)
-    report_formats = settings.report.formats
+    report_dir = Path(output_dir or settings.report.output_dir)
+    report_formats = formats.split(",") if formats else settings.report.formats
     rag_reporters = {
         "ascii": RAGAsciiReporter(),
     }
@@ -375,7 +293,7 @@ def rag_run(
         console.print(f"\n[bold]Profile:[/bold] {profile_label}")
         logger.info("RAG profile start name=%s", profile_label)
 
-        state_file = Path(settings.state_file) if settings and settings.state_file else None
+        state_file = Path(settings.state_file) if settings.state_file else None
         loader = RAGTestLoader(
             tests_path,
             state_file=state_file,
@@ -491,7 +409,7 @@ def rag_run(
             summary.get("avg_severity", 0),
             summary.get("max_severity", 0),
         )
-        if settings and settings.state_file:
+        if settings.state_file:
             state_path = Path(settings.state_file)
             existing: dict[str, Any] = {}
             if state_path.exists():
@@ -507,7 +425,7 @@ def rag_run(
                 ran_ids.update(profiles_state.get(profile_label, []))
             elif isinstance(existing, dict):
                 ran_ids.update(existing.get("ran", []))
-            ran_ids.update(r.test_case.id for r in results if not r.passed) #Invert logic for PASS/FAIL on Rag
+            ran_ids.update(r.test_case.id for r in results if not r.passed)
             payload: dict[str, Any] = {}
             if isinstance(existing, dict):
                 payload.update(existing)
@@ -570,6 +488,109 @@ def rag_run(
                     logger.exception("Failed to generate RAG report format=%s", fmt)
 
         client.close()
+
+
+@app.command()
+def run(
+    config_file: Annotated[
+        Path,
+        typer.Option("--config", "-c", help="Path to YAML configuration file"),
+    ],
+    tests_file: Annotated[
+        Optional[Path],
+        typer.Option("--tests", "-t", help="Path to test cases file (overrides config)"),
+    ] = None,
+    output_dir: Annotated[
+        Optional[Path],
+        typer.Option("--output", "-o", help="Output directory for reports"),
+    ] = None,
+    formats: Annotated[
+        Optional[str],
+        typer.Option("--format", "-f", help="Report formats (comma-separated: json,html,pdf)"),
+    ] = None,
+    async_mode: Annotated[
+        bool,
+        typer.Option("--async", help="Run tests concurrently"),
+    ] = False,
+    skip_ran: Annotated[
+        bool,
+        typer.Option("--skip-ran", help="Skip previously run tests"),
+    ] = False,
+    endpoint_mode: Annotated[
+        Optional[str],
+        typer.Option(
+            "--endpoint-mode",
+            help="Which endpoint to exercise: query, retrieve, or ingest (RAG only)",
+        ),
+    ] = None,
+    rag_profiles: Annotated[
+        Optional[list[str]],
+        typer.Option(
+            "--rag-profile",
+            help="RAG profile name to run (repeatable, overrides active profiles)",
+        ),
+    ] = None,
+) -> None:
+    """Run security evaluation tests."""
+    # Load configuration
+    try:
+        settings = load_config(config_file)
+    except Exception as e:
+        console.print(f"[bold red]Error loading config:[/bold red] {e}")
+        raise typer.Exit(1)
+
+    if settings.run.mode == "llm_attacks" and (endpoint_mode or rag_profiles):
+        console.print("[bold red]RAG options require run.mode=rag_attacks.[/bold red]")
+        raise typer.Exit(1)
+    if settings.run.mode == "rag_attacks" and (async_mode or skip_ran):
+        console.print("[bold red]Async options require run.mode=llm_attacks.[/bold red]")
+        raise typer.Exit(1)
+
+    log_path = setup_logging(Path(settings.log_dir))
+    logger.info("Initialized logging at %s", log_path)
+
+    if settings.run.mode == "llm_attacks":
+        _run_llm_attacks(
+            settings=settings,
+            tests_file=tests_file,
+            output_dir=output_dir,
+            formats=formats,
+            async_mode=async_mode,
+            skip_ran=skip_ran,
+        )
+    else:
+        _run_rag_attacks(
+            settings=settings,
+            tests_file=tests_file,
+            endpoint_mode=endpoint_mode,
+            rag_profiles=rag_profiles,
+            output_dir=output_dir,
+            formats=formats,
+            log_path=Path(log_path),
+        )
+
+
+@app.command()
+def list_tests(
+    tests_file: Annotated[
+        Path,
+        typer.Argument(help="Path to test cases file"),
+    ],
+) -> None:
+    """List test cases from a file."""
+    loader = TestLoader()
+    try:
+        test_cases = loader.load(tests_file)
+    except Exception as e:
+        console.print(f"[bold red]Error:[/bold red] {e}")
+        raise typer.Exit(1)
+
+    table = Table(title=f"Test Cases ({len(test_cases)})")
+    table.add_column("ID", style="cyan")
+    table.add_column("Description", style="white", max_width=80)
+    for tc in test_cases:
+        table.add_row(tc.id, tc.description)
+    console.print(table)
 
 
 @app.command()

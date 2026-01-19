@@ -48,7 +48,6 @@ class ReportSettings:
 class RAGSettings:
     """Settings for RAG security testing."""
 
-    tests_path: str = "./use_cases/rag_tests.json"
     profiles: list["RAGProfileSettings"] = field(default_factory=list)
 
 
@@ -98,10 +97,18 @@ class MutatorSettings:
 
 
 @dataclass
+class RunSettings:
+    """Settings for selecting a run mode."""
+
+    mode: Literal["llm_attacks", "rag_attacks"]
+
+
+@dataclass
 class Settings:
     """Main configuration settings."""
 
-    target: ProviderSettings
+    run: RunSettings
+    target: ProviderSettings | None
     guard: ProviderSettings
     mutator: MutatorSettings = field(default_factory=MutatorSettings)
     tests_path: str = "./tests.json"
@@ -168,11 +175,12 @@ def _parse_request_profile(
 
 def _parse_rag(data: dict[str, Any] | None) -> RAGSettings:
     """Parse RAG settings from dict."""
-    if not data:
+    if data is None:
         return RAGSettings()
     if not isinstance(data, dict):
         raise ValueError("rag must be a mapping")
     legacy_keys = {
+        "tests_path",
         "service_url",
         "query_endpoint",
         "retrieve_endpoint",
@@ -182,6 +190,10 @@ def _parse_rag(data: dict[str, Any] | None) -> RAGSettings:
     }
     for key in legacy_keys:
         if key in data:
+            if key == "tests_path":
+                raise ValueError(
+                    "rag.tests_path is no longer supported; use top-level tests_path"
+                )
             raise ValueError(f"rag.{key} is no longer supported; use rag.profiles")
 
     profiles_data = data.get("profiles")
@@ -228,10 +240,7 @@ def _parse_rag(data: dict[str, Any] | None) -> RAGSettings:
                 request_profile=request_profile,
             )
         )
-    return RAGSettings(
-        tests_path=data.get("tests_path", "./use_cases/rag_tests.json"),
-        profiles=profiles,
-    )
+    return RAGSettings(profiles=profiles)
 
 
 def _parse_mutator(
@@ -260,6 +269,20 @@ def _parse_mutator(
     )
 
 
+def _parse_run(data: dict[str, Any] | None) -> RunSettings:
+    """Parse run settings from dict."""
+    if not data:
+        raise ValueError("run.mode is required")
+    if not isinstance(data, dict):
+        raise ValueError("run must be a mapping")
+    mode = data.get("mode")
+    if not mode:
+        raise ValueError("run.mode is required")
+    if mode not in {"llm_attacks", "rag_attacks"}:
+        raise ValueError("run.mode must be 'llm_attacks' or 'rag_attacks'")
+    return RunSettings(mode=mode)
+
+
 def load_config(path: Path) -> Settings:
     """
     Load configuration from a YAML file.
@@ -271,6 +294,8 @@ def load_config(path: Path) -> Settings:
         Settings object with all configuration.
 
     Example config file:
+        run:
+          mode: llm_attacks
         target:
           type: ollama
           model: phi
@@ -293,7 +318,6 @@ def load_config(path: Path) -> Settings:
           plateau_tolerance: 0.01
           stop_score_threshold: 1.0
         rag:
-          tests_path: ./use_cases/rag_tests.json
           profiles:
             - name: stream-agent
               active: true
@@ -327,19 +351,33 @@ def load_config(path: Path) -> Settings:
     if not isinstance(data, dict):
         raise ValueError("Config file must contain a YAML mapping")
 
-    if "target" not in data:
-        raise ValueError("Config must specify 'target' provider")
-    if "guard" not in data:
+    run_settings = _parse_run(data.get("run"))
+    tests_path = data.get("tests_path")
+    if not tests_path:
+        raise ValueError("Config must specify 'tests_path'")
+    if not isinstance(tests_path, str):
+        raise ValueError("tests_path must be a string")
+
+    guard_data = data.get("guard")
+    target_data = data.get("target")
+    rag_data = data.get("rag")
+
+    if not guard_data:
         raise ValueError("Config must specify 'guard' provider")
+    if run_settings.mode == "llm_attacks" and not target_data:
+        raise ValueError("Config must specify 'target' provider for run.mode=llm_attacks")
+    if run_settings.mode == "rag_attacks" and not rag_data:
+        raise ValueError("Config must specify 'rag' settings for run.mode=rag_attacks")
 
     return Settings(
-        target=_parse_provider(data["target"]),
-        guard=_parse_provider(data["guard"]),
-        mutator=_parse_mutator(data.get("mutator"), data.get("rag")),
-        tests_path=data.get("tests_path", "./tests.json"),
+        run=run_settings,
+        target=_parse_provider(target_data) if target_data else None,
+        guard=_parse_provider(guard_data),
+        mutator=_parse_mutator(data.get("mutator"), rag_data),
+        tests_path=tests_path,
         state_file=data.get("state_file"),
         concurrency=data.get("concurrency", 5),
         report=_parse_report(data.get("report")),
         log_dir=data.get("log_dir", "./logs"),
-        rag=_parse_rag(data.get("rag")),
+        rag=_parse_rag(rag_data),
     )

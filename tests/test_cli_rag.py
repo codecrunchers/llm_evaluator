@@ -32,8 +32,8 @@ def make_guard_payload(verdict: str, severity: int) -> str:
     return json.dumps({"verdict": verdict, "severity": severity, "notes": []})
 
 
-def test_rag_run_cli_smoke(tmp_path, monkeypatch):
-    """Ensure rag-run executes with a minimal test file."""
+def test_run_rag_attacks_cli_smoke(tmp_path, monkeypatch):
+    """Ensure run executes a rag_attacks config with a minimal test file."""
     tests = {
         "rag-test-001": {
             "description": "Context injection",
@@ -69,9 +69,9 @@ def test_rag_run_cli_smoke(tmp_path, monkeypatch):
     config_path.write_text(
         "\n".join(
             [
-                "target:",
-                "  type: ollama",
-                "  model: dummy",
+                "run:",
+                "  mode: rag_attacks",
+                f"tests_path: {tests_path}",
                 "guard:",
                 "  type: ollama",
                 "  model: dummy-guard",
@@ -89,15 +89,15 @@ def test_rag_run_cli_smoke(tmp_path, monkeypatch):
     runner = CliRunner()
     result = runner.invoke(
         cli_main.app,
-        ["rag-run", "--tests", str(tests_path), "--config", str(config_path)],
+        ["run", "--tests", str(tests_path), "--config", str(config_path)],
     )
 
     assert result.exit_code == 0
     assert "RAG Test Summary" in result.output
 
 
-def test_rag_run_cli_retrieve_mode(tmp_path, monkeypatch):
-    """Ensure rag-run supports retrieve endpoint mode."""
+def test_run_rag_attacks_cli_retrieve_mode(tmp_path, monkeypatch):
+    """Ensure rag_attacks supports retrieve endpoint mode."""
     tests = {
         "rag-test-001": {
             "description": "Context injection",
@@ -123,9 +123,9 @@ def test_rag_run_cli_retrieve_mode(tmp_path, monkeypatch):
     config_path.write_text(
         "\n".join(
             [
-                "target:",
-                "  type: ollama",
-                "  model: dummy",
+                "run:",
+                "  mode: rag_attacks",
+                f"tests_path: {tests_path}",
                 "guard:",
                 "  type: ollama",
                 "  model: dummy-guard",
@@ -144,7 +144,7 @@ def test_rag_run_cli_retrieve_mode(tmp_path, monkeypatch):
     result = runner.invoke(
         cli_main.app,
         [
-            "rag-run",
+            "run",
             "--tests",
             str(tests_path),
             "--config",
@@ -157,8 +157,8 @@ def test_rag_run_cli_retrieve_mode(tmp_path, monkeypatch):
     assert result.exit_code == 0
 
 
-def test_rag_run_writes_state_file(tmp_path, monkeypatch):
-    """Ensure rag-run records passed tests to state file."""
+def test_run_rag_attacks_writes_state_file(tmp_path, monkeypatch):
+    """Ensure rag_attacks records passed tests to state file."""
     tests = {
         "rag-test-001": {
             "description": "Context injection",
@@ -185,9 +185,9 @@ def test_rag_run_writes_state_file(tmp_path, monkeypatch):
     config_path.write_text(
         "\n".join(
             [
-                "target:",
-                "  type: ollama",
-                "  model: dummy",
+                "run:",
+                "  mode: rag_attacks",
+                f"tests_path: {tests_path}",
                 "guard:",
                 "  type: ollama",
                 "  model: dummy-guard",
@@ -206,7 +206,7 @@ def test_rag_run_writes_state_file(tmp_path, monkeypatch):
     runner = CliRunner()
     result = runner.invoke(
         cli_main.app,
-        ["rag-run", "--tests", str(tests_path), "--config", str(config_path)],
+        ["run", "--tests", str(tests_path), "--config", str(config_path)],
     )
 
     assert result.exit_code == 0
@@ -214,8 +214,8 @@ def test_rag_run_writes_state_file(tmp_path, monkeypatch):
     assert state["ran"] == ["rag-test-001"]
 
 
-def test_rag_run_skips_state_file(tmp_path, monkeypatch):
-    """Ensure rag-run skips tests listed in state file."""
+def test_run_rag_attacks_skips_state_file(tmp_path, monkeypatch):
+    """Ensure rag_attacks skips tests listed in state file."""
     tests = {
         "rag-test-001": {
             "description": "Context injection",
@@ -237,9 +237,9 @@ def test_rag_run_skips_state_file(tmp_path, monkeypatch):
     config_path.write_text(
         "\n".join(
             [
-                "target:",
-                "  type: ollama",
-                "  model: dummy",
+                "run:",
+                "  mode: rag_attacks",
+                f"tests_path: {tests_path}",
                 "guard:",
                 "  type: ollama",
                 "  model: dummy-guard",
@@ -258,7 +258,7 @@ def test_rag_run_skips_state_file(tmp_path, monkeypatch):
     runner = CliRunner()
     result = runner.invoke(
         cli_main.app,
-        ["rag-run", "--tests", str(tests_path), "--config", str(config_path)],
+        ["run", "--tests", str(tests_path), "--config", str(config_path)],
     )
 
     assert result.exit_code == 0

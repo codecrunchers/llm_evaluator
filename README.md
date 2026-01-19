@@ -2,26 +2,35 @@
 
 ## CLI
 
-Run the core eval suite:
+Run the LLM attack suite (`run.mode: llm_attacks`):
 
 ```bash
 eval-fw run --config config.yaml
 ```
 
-Run RAG security tests (with configurable profiles):
+Run RAG security tests (`run.mode: rag_attacks`):
 
 ```bash
-uv run eval-fw rag-run --config config.yaml
-uv run eval-fw rag-run --config ./config.yaml --endpoint-mode  query
+uv run eval-fw run --config config.yaml
+uv run eval-fw run --config ./config.yaml --endpoint-mode query
 ```
 
 Override test file, endpoint mode, or select profiles from the CLI:
 
 ```bash
-eval-fw rag-run --tests use_cases/rag_tests.json --endpoint-mode query --rag-profile stream-agent
+eval-fw run --tests use_cases/rag_tests.json --endpoint-mode query --rag-profile stream-agent
 ```
 
-RAG config block (see `config.example.yaml`):
+Required run mode config (see `config.llm.yaml` or `config.rag-attack.yaml`):
+`tests_path` is required for both suites; point it at the RAG test file for `rag_attacks`.
+
+```yaml
+run:
+  mode: rag_attacks
+tests_path: ./use_cases/rag_tests.json
+```
+
+RAG config block (see `config.rag-attack.yaml`):
 
 ```yaml
 rag:
@@ -45,6 +54,28 @@ rag:
       endpoint_mode: query
 ```
 
+Custom target endpoint config
+The `rag.profiles[].request_profile` block lets you point at non-standard RAG endpoints with custom headers/body and response parsing. See `config.private.old.yaml` for real-world examples (e.g., `zapier`, `kingliving`) that use bespoke request payloads and response profiles.
+
+```yaml
+rag:
+  profiles:
+    - name: custom-endpoint
+      active: false
+      request_profile:
+        url: https://example.com/api/chat
+        method: POST
+        response_profile:
+          type: ztl  # or sse/chatbase
+        headers:
+          Content-Type: application/json
+          X-Custom-Header: "value"
+        body:
+          message: "{{query}}"
+          metadata:
+            source: "rag-eval"
+      endpoint_mode: query
+```
 
 
 ## Pillars of Vulnerability
