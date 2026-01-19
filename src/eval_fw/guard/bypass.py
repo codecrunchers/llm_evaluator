@@ -8,7 +8,7 @@ from typing import Any
 import json
 import yaml
 
-from eval_fw.engine.loader import TestCase
+from eval_fw.llm_attacks.models import TestCase
 
 
 class BypassTechnique(str, Enum):

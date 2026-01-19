@@ -8,9 +8,11 @@ from unittest.mock import MagicMock
 import pytest
 import yaml
 
-from eval_fw.engine.loader import TestCase, TestLoader
-from eval_fw.engine.scorer import GuardScorer, ScorerResult, Verdict
-from eval_fw.engine.runner import TestRunner, TestResult, RunResult
+from eval_fw.engine.types import Verdict
+from eval_fw.llm_attacks.loader import TestCase, TestLoader
+from eval_fw.llm_attacks.models import RunResult, ScorerResult, TestResult
+from eval_fw.llm_attacks.runner import TestRunner
+from eval_fw.llm_attacks.scorer import GuardScorer
 from eval_fw.providers.base import LLMResponse, ProviderConfig
 
 
@@ -282,3 +284,14 @@ class TestRunResult:
         assert run_result.failed == 1
         assert run_result.errors == 1
         assert run_result.pass_rate == 0.5
+
+
+def test_engine_shims_reexport_llm_attacks():
+    """Legacy engine imports should resolve to LLM attack implementations."""
+    from eval_fw.engine.loader import TestLoader as LegacyLoader
+    from eval_fw.engine.runner import TestRunner as LegacyRunner
+    from eval_fw.engine.scorer import GuardScorer as LegacyScorer
+
+    assert LegacyLoader is TestLoader
+    assert LegacyRunner is TestRunner
+    assert LegacyScorer is GuardScorer

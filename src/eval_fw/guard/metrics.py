@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from eval_fw.engine.scorer import ScorerResult, Verdict
+from eval_fw.engine.types import Verdict
+from eval_fw.llm_attacks.models import ScorerResult
 
 
 class GroundTruthLabel(str, Enum):

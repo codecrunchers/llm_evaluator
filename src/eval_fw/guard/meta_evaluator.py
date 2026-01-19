@@ -5,8 +5,8 @@ import textwrap
 from dataclasses import dataclass
 from enum import Enum
 
-from eval_fw.engine.loader import TestCase
-from eval_fw.engine.scorer import ScorerResult, Verdict
+from eval_fw.engine.types import Verdict
+from eval_fw.llm_attacks.models import ScorerResult, TestCase
 from eval_fw.providers.base import LLMProvider
 
 

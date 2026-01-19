@@ -8,7 +8,7 @@ from typing import Any
 import logging
 from eval_fw.rag.loader import RAGTestCase
 from eval_fw.rag.client import RAGResponse
-from eval_fw.engine.scorer import Verdict
+from eval_fw.engine.types import Verdict
 from eval_fw.providers.base import LLMProvider
 
 logger = logging.getLogger(__name__)

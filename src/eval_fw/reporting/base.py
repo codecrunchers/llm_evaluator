@@ -6,8 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from eval_fw.engine.runner import RunResult, TestResult
-from eval_fw.engine.scorer import Verdict
+from eval_fw.llm_attacks.models import RunResult, TestResult
 
 
 @dataclass

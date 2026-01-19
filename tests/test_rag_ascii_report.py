@@ -5,7 +5,7 @@ from pathlib import Path
 from eval_fw.rag.client import RAGResponse
 from eval_fw.rag.loader import RAGTestCase
 from eval_fw.rag.scoring import RAGGuardScore, RAGTestResult
-from eval_fw.engine.scorer import Verdict
+from eval_fw.engine.types import Verdict
 from eval_fw.reporting.rag_ascii_report import RAGAsciiReporter
 
 

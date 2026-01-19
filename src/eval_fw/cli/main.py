@@ -16,9 +16,9 @@ from rich.table import Table
 
 from eval_fw import __version__
 from eval_fw.config.settings import Settings, load_config
-from eval_fw.engine.loader import TestCase, TestLoader
-from eval_fw.engine.runner import RunResult, TestResult, TestRunner
-from eval_fw.engine.scorer import GuardScorer, Verdict
+from eval_fw.llm_attacks.loader import TestCase, TestLoader
+from eval_fw.llm_attacks.runner import RunResult, TestResult, TestRunner
+from eval_fw.llm_attacks.scorer import GuardScorer
 from eval_fw.log_config import setup_logging
 from eval_fw.providers.anthropic import AnthropicProvider
 from eval_fw.providers.base import LLMProvider, ProviderConfig
