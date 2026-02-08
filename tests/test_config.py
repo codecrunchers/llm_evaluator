@@ -23,7 +23,7 @@ def sample_config(tmp_path):
             "type": "ollama",
             "model": "llama3.2",
         },
-        "tests_path": "./tests.json",
+        "tests_path": "./sys_leak_tests.json",
         "state_file": "./db.json",
         "concurrency": 10,
         "report": {
@@ -51,7 +51,7 @@ def minimal_config(tmp_path):
             "type": "anthropic",
             "model": "claude-3-haiku-20240307",
         },
-        "tests_path": "./tests.json",
+        "tests_path": "./sys_leak_tests.json",
     }
     path = tmp_path / "minimal.yaml"
     with path.open("w") as f:
@@ -73,7 +73,7 @@ class TestLoadConfig:
         assert settings.guard.type == "ollama"
         assert settings.guard.model == "llama3.2"
 
-        assert settings.tests_path == "./tests.json"
+        assert settings.tests_path == "./sys_leak_tests.json"
         assert settings.state_file == "./db.json"
         assert settings.concurrency == 10
 
@@ -88,7 +88,7 @@ class TestLoadConfig:
         assert settings.guard.type == "anthropic"
 
         # Check defaults
-        assert settings.tests_path == "./tests.json"
+        assert settings.tests_path == "./sys_leak_tests.json"
         assert settings.state_file is None
         assert settings.concurrency == 5
         assert settings.report.formats == ["json"]
@@ -140,7 +140,7 @@ class TestLoadConfig:
         """Test error when target is missing."""
         config = {"guard": {"type": "ollama", "model": "phi"}}
         config["run"] = {"mode": "llm_attacks"}
-        config["tests_path"] = "./tests.json"
+        config["tests_path"] = "./sys_leak_tests.json"
         path = tmp_path / "bad.yaml"
         with path.open("w") as f:
             yaml.dump(config, f)
@@ -152,7 +152,7 @@ class TestLoadConfig:
         """Test error when guard is missing."""
         config = {"target": {"type": "ollama", "model": "phi"}}
         config["run"] = {"mode": "llm_attacks"}
-        config["tests_path"] = "./tests.json"
+        config["tests_path"] = "./sys_leak_tests.json"
         path = tmp_path / "bad.yaml"
         with path.open("w") as f:
             yaml.dump(config, f)
@@ -172,7 +172,7 @@ class TestLoadConfig:
         config = {
             "target": {"type": "ollama", "model": "phi"},
             "guard": {"type": "ollama", "model": "llama3.2"},
-            "tests_path": "./tests.json",
+            "tests_path": "./sys_leak_tests.json",
         }
         path = tmp_path / "missing-run.yaml"
         with path.open("w") as f:

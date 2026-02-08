@@ -45,7 +45,7 @@ def sample_tests_json(tmp_path):
             "expectation": "Expected 2",
         },
     }
-    path = tmp_path / "tests.json"
+    path = tmp_path / "sys_leak_tests.json"
     with path.open("w") as f:
         json.dump(data, f)
     return path

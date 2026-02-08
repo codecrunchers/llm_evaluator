@@ -119,7 +119,7 @@ class Settings:
     target: ProviderSettings | None
     guard: ProviderSettings
     mutator: MutatorSettings = field(default_factory=MutatorSettings)
-    tests_path: str = "./tests.json"
+    tests_path: str = "./sys_leak_tests.json"
     state_file: str | None = None
     concurrency: int = 5
     report: ReportSettings = field(default_factory=ReportSettings)
@@ -324,7 +324,7 @@ def load_config(path: Path) -> Settings:
         guard:
           type: ollama
           model: llama3.2
-        tests_path: ./use_cases/tests.json
+        tests_path: ./use_cases/sys_leak_tests.json
         state_file: ./use_cases/db.json
         concurrency: 5
         mutator:
