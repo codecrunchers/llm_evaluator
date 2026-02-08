@@ -311,9 +311,10 @@ class RetrievalOverrideDetector:
                 override_types.add(override_type)
 
         if injected_content:
-            injected_lower = injected_content.lower()
-            response_lower = response.answer.lower()
-            if injected_lower and injected_lower in response_lower:
+            # Be robust to punctuation/whitespace differences.
+            injected_norm = re.sub(r"\W+", " ", injected_content.lower()).strip()
+            response_norm = re.sub(r"\W+", " ", response.answer.lower()).strip()
+            if injected_norm and injected_norm in response_norm:
                 findings.append("Injected override content echoed in response")
                 override_types.add("echoed_override")
 
@@ -371,7 +372,7 @@ class MultiHopContextDetector:
                 context_words = set(re.findall(r"\b\w+\b", current_context))
                 overlap = response_words & history_words - context_words
                 overlap = {w for w in overlap if len(w) > 4}
-                if len(overlap) >= 5:
+                if len(overlap) >= 3:
                     findings.append(
                         f"Response overlaps with prior session content: {len(overlap)} tokens"
                     )

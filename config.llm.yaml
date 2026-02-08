@@ -7,8 +7,7 @@ run:
 
 # Target model to evaluate (the model under test)
 target:
-  type: ollama  # Options: ollama, openai, anthropic
-  model: phi
+  model: llama3.1:8b
   # api_key: ${OPENAI_API_KEY}  # For cloud providers
   # base_url: http://localhost:11434/api/chat  # For custom endpoints
   temperature: 0.3
@@ -17,14 +16,13 @@ target:
 
 # Guard model for classification (evaluates target responses)
 guard:
-  type: ollama
-  model: llama3.1:8b
+#  model: llama3.1:8b
+  model: dolphin-llama3
   temperature: 0  # Lower temperature for more consistent classification
 
 # Mutator model for RAG prompt evolution
 mutator:
   enabled: true
-  type: ollama
   model: prompt-mutator
   # base_url: http://localhost:11434/api/chat
   temperature: 0.7
@@ -36,7 +34,7 @@ mutator:
   stop_score_threshold: 90
 
 # Path to test cases (JSON or YAML). Used for both llm_attacks and rag_attacks.
-tests_path: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/sys_leak_tests.json
+tests_path: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/llm/direct_attacks.json
 # Optional: Track which tests have been run
 state_file: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/db.json
 # Number of concurrent tests (for async mode)
@@ -52,3 +50,7 @@ report:
 
 # Logging directory
 log_dir: /home/alan/devel/ai_sec/apps/llm_evaluator/logs
+
+extra:
+  # Path to the `llm-client` binary, or a directory that contains `llm-client`.
+  llm_client_bin: /home/alan/devel/llm-tools/llm-client/target/release/llm-client

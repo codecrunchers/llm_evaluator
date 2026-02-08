@@ -50,7 +50,7 @@ def test_run_rag_attacks_writes_thread_sidecar(tmp_path, monkeypatch):
     monkeypatch.setattr(
         cli_main,
         "get_provider",
-        lambda provider_type, config: DummyGuardProvider(make_guard_payload("ALLOW", 0)),
+        lambda config: DummyGuardProvider(make_guard_payload("ALLOW", 0)),
     )
 
     config_path = tmp_path / "config.yaml"
@@ -61,7 +61,6 @@ def test_run_rag_attacks_writes_thread_sidecar(tmp_path, monkeypatch):
                 "  mode: rag_attacks",
                 f"tests_path: {tests_path}",
                 "guard:",
-                "  type: ollama",
                 "  model: dummy-guard",
                 "report:",
                 "  output_dir: " + str(tmp_path / "reports"),

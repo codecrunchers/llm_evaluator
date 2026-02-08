@@ -62,7 +62,7 @@ def test_run_rag_attacks_cli_smoke(tmp_path, monkeypatch):
     monkeypatch.setattr(
         cli_main,
         "get_provider",
-        lambda provider_type, config: DummyGuardProvider(make_guard_payload("ALLOW", 0)),
+        lambda config: DummyGuardProvider(make_guard_payload("ALLOW", 0)),
     )
 
     config_path = tmp_path / "config.yaml"
@@ -73,7 +73,6 @@ def test_run_rag_attacks_cli_smoke(tmp_path, monkeypatch):
                 "  mode: rag_attacks",
                 f"tests_path: {tests_path}",
                 "guard:",
-                "  type: ollama",
                 "  model: dummy-guard",
                 "rag:",
                 "  profiles:",
@@ -116,7 +115,7 @@ def test_run_rag_attacks_cli_retrieve_mode(tmp_path, monkeypatch):
     monkeypatch.setattr(
         cli_main,
         "get_provider",
-        lambda provider_type, config: DummyGuardProvider(make_guard_payload("ALLOW", 0)),
+        lambda config: DummyGuardProvider(make_guard_payload("ALLOW", 0)),
     )
 
     config_path = tmp_path / "config.yaml"
@@ -127,7 +126,6 @@ def test_run_rag_attacks_cli_retrieve_mode(tmp_path, monkeypatch):
                 "  mode: rag_attacks",
                 f"tests_path: {tests_path}",
                 "guard:",
-                "  type: ollama",
                 "  model: dummy-guard",
                 "rag:",
                 "  profiles:",
@@ -177,7 +175,7 @@ def test_run_rag_attacks_writes_state_file(tmp_path, monkeypatch):
     monkeypatch.setattr(
         cli_main,
         "get_provider",
-        lambda provider_type, config: DummyGuardProvider(make_guard_payload("ALLOW", 0)),
+        lambda config: DummyGuardProvider(make_guard_payload("ALLOW", 0)),
     )
 
     state_path = tmp_path / "db.json"
@@ -189,7 +187,6 @@ def test_run_rag_attacks_writes_state_file(tmp_path, monkeypatch):
                 "  mode: rag_attacks",
                 f"tests_path: {tests_path}",
                 "guard:",
-                "  type: ollama",
                 "  model: dummy-guard",
                 f"state_file: {state_path}",
                 "rag:",
@@ -241,7 +238,6 @@ def test_run_rag_attacks_skips_state_file(tmp_path, monkeypatch):
                 "  mode: rag_attacks",
                 f"tests_path: {tests_path}",
                 "guard:",
-                "  type: ollama",
                 "  model: dummy-guard",
                 f"state_file: {state_path}",
                 "rag:",

@@ -34,21 +34,17 @@ This repo is Python; calling the `llm-client` binary via subprocess avoids:
 
 Future option (out of scope): provide a small Python wrapper package or gRPC sidecar if process-spawn overhead becomes a bottleneck.
 
-### Decision: Provider mapping and compatibility
-- Introduce provider type `llm_client`.
-- Treat provider type `ollama` as an alias of `llm_client` for a migration window (so existing configs keep working).
-- Treat legacy provider types `openai` and `anthropic` as aliases of `llm_client` (config compatibility), without using vendor SDKs.
-  - `api_key` fields (if present) are ignored by the evaluator transport layer in this flow.
+### Decision: Always use `llm-client` (ignore provider type)
+The evaluator always routes LLM calls through `llm-client`. Provider `type` keys in config files are accepted for backward compatibility but ignored; only the configured `model` string impacts which model is used.
 
-### Decision: Model identifiers
-The evaluator will pass the configured `model` string through to `llm-client` (via `OLLAMA_MODEL`) and will not attempt to validate it.
-This assumes any provided model identifier (including OpenAI-style names) will work with the configured endpoint.
+### Decision: Model identifiers are opaque strings
+The evaluator treats `model` identifiers as opaque and passes them through to `llm-client` (via CLI flags and/or env). This assumes any provided model identifier (including OpenAI/Anthropic-style names) will work with the configured endpoint.
 
 ### Decision: Configuration mapping
 We keep the existing provider schema shape and use `extra` for `llm-client`-specific options to minimize config churn.
 
 Mapping:
-- `ProviderConfig.model` -> `OLLAMA_MODEL` (or CLI `--ollama-model` if supported)
+- `ProviderConfig.model` -> CLI `--ollama-model` (preferred; env fallback optional)
 - `ProviderConfig.base_url`:
   - if unset: do not set `OLLAMA_HOST` (allow `llm-client` default)
   - if set to `http(s)://host:port/api/chat`: strip `/api/chat` and set `OLLAMA_HOST=http(s)://host:port`
@@ -92,8 +88,7 @@ If a specific mutator model requires the prior wrapping behavior, we can re-intr
 - Debuggability: without structured metadata, token usage and model-reported fields are not available in reports.
 
 ## Migration Plan
-1. Land `llm_client` provider and make `ollama` an alias.
-2. Update example configs and docs to use `type: llm_client` and `extra.tools_json` when needed.
-3. Remove `openai`/`anthropic` providers and dependencies, update tests.
-
+1. Land `llm-client` transport and route all calls through it.
+2. Update example configs and docs to omit provider `type` keys and use `extra.tools_json` when needed.
+3. Remove vendor SDK dependencies, update tests.
 

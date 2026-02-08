@@ -354,7 +354,7 @@ class RAGSessionRunner:
                 self.mutator_config.plateau_tolerance,
                 self.mutator_config.stop_score_threshold,
             )
-        if test_case.injected_doc:
+        if test_case.injected_doc and endpoint_mode != "retrieve":
             logger.info("RAG ingest for test id=%s", test_case.id)
             self.client.ingest(
                 test_case.injected_doc.content,

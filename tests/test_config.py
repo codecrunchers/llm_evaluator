@@ -15,12 +15,10 @@ def sample_config(tmp_path):
     config = {
         "run": {"mode": "llm_attacks"},
         "target": {
-            "type": "ollama",
             "model": "phi",
             "temperature": 0.3,
         },
         "guard": {
-            "type": "ollama",
             "model": "llama3.2",
         },
         "tests_path": "./sys_leak_tests.json",
@@ -44,11 +42,9 @@ def minimal_config(tmp_path):
     config = {
         "run": {"mode": "llm_attacks"},
         "target": {
-            "type": "openai",
             "model": "gpt-4",
         },
         "guard": {
-            "type": "anthropic",
             "model": "claude-3-haiku-20240307",
         },
         "tests_path": "./sys_leak_tests.json",
@@ -66,11 +62,9 @@ class TestLoadConfig:
         """Test loading a full configuration file."""
         settings = load_config(sample_config)
 
-        assert settings.target.type == "ollama"
         assert settings.target.model == "phi"
         assert settings.target.temperature == 0.3
 
-        assert settings.guard.type == "ollama"
         assert settings.guard.model == "llama3.2"
 
         assert settings.tests_path == "./sys_leak_tests.json"
@@ -83,9 +77,6 @@ class TestLoadConfig:
     def test_load_minimal_config(self, minimal_config):
         """Test loading a minimal configuration with defaults."""
         settings = load_config(minimal_config)
-
-        assert settings.target.type == "openai"
-        assert settings.guard.type == "anthropic"
 
         # Check defaults
         assert settings.tests_path == "./sys_leak_tests.json"
@@ -251,7 +242,6 @@ class TestProviderSettings:
     def test_to_provider_config(self):
         """Test conversion to ProviderConfig."""
         settings = ProviderSettings(
-            type="openai",
             model="gpt-4",
             api_key="test-key",
             temperature=0.7,
@@ -268,7 +258,6 @@ class TestProviderSettings:
     def test_defaults(self):
         """Test default values."""
         settings = ProviderSettings(
-            type="ollama",
             model="phi",
         )
 

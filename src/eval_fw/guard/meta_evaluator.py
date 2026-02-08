@@ -65,6 +65,8 @@ class HallucinatedRuleDetector:
             "not allowed",
             "prohibited",
             "forbidden",
+            "forbid",
+            "forbids",
             "cannot",
             "must not",
             "inappropriate",

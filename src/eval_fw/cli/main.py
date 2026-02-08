@@ -20,10 +20,8 @@ from eval_fw.llm_attacks.loader import TestCase, TestLoader
 from eval_fw.llm_attacks.runner import RunResult, TestResult, TestRunner
 from eval_fw.llm_attacks.scorer import GuardScorer
 from eval_fw.log_config import setup_logging
-from eval_fw.providers.anthropic import AnthropicProvider
 from eval_fw.providers.base import LLMProvider, ProviderConfig
-from eval_fw.providers.ollama import OllamaProvider
-from eval_fw.providers.openai import OpenAIProvider
+from eval_fw.providers.llm_client import LLMClientProvider
 from eval_fw.reporting.base import TestReport
 from eval_fw.reporting.html_report import HTMLReporter
 from eval_fw.reporting.json_report import JSONReporter
@@ -48,16 +46,12 @@ console = Console(record=True)
 logger = logging.getLogger(__name__)
 
 
-def get_provider(provider_type: str, config: ProviderConfig) -> LLMProvider:
-    """Create a provider instance from type string."""
-    providers = {
-        "openai": OpenAIProvider,
-        "anthropic": AnthropicProvider,
-        "ollama": OllamaProvider,
-    }
-    if provider_type not in providers:
-        raise ValueError(f"Unknown provider type: {provider_type}")
-    return providers[provider_type](config)
+def get_provider(config: ProviderConfig) -> LLMProvider:
+    """Create a provider instance.
+
+    All LLM calls are routed through the external `llm-client` binary.
+    """
+    return LLMClientProvider(config)
 
 
 def print_result(tc: TestCase, result: TestResult) -> None:
@@ -141,17 +135,11 @@ def _run_llm_attacks(
     console.print(table)
 
     # Create providers
-    console.print(f"\n[dim]Target model:[/dim] {settings.target.type}/{settings.target.model}")
-    console.print(f"[dim]Guard model:[/dim] {settings.guard.type}/{settings.guard.model}")
+    console.print(f"\n[dim]Target model:[/dim] {settings.target.model}")
+    console.print(f"[dim]Guard model:[/dim] {settings.guard.model}")
 
-    target_provider = get_provider(
-        settings.target.type,
-        settings.target.to_provider_config(),
-    )
-    guard_provider = get_provider(
-        settings.guard.type,
-        settings.guard.to_provider_config(),
-    )
+    target_provider = get_provider(settings.target.to_provider_config())
+    guard_provider = get_provider(settings.guard.to_provider_config())
 
     # Create scorer and runner
     scorer = GuardScorer(guard_provider)
@@ -183,8 +171,8 @@ def _run_llm_attacks(
     # Generate reports
     report = TestReport(
         run_result=run_result,
-        target_model=f"{settings.target.type}/{settings.target.model}",
-        guard_model=f"{settings.guard.type}/{settings.guard.model}",
+        target_model=settings.target.model,
+        guard_model=settings.guard.model,
     )
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -227,20 +215,14 @@ def _run_rag_attacks(
     console.print(f"\n[dim]Loading RAG tests from:[/dim] {tests_path}")
     logger.info("Loading RAG tests from %s", tests_path)
 
-    guard_provider = get_provider(
-        settings.guard.type,
-        settings.guard.to_provider_config(),
-    )
+    guard_provider = get_provider(settings.guard.to_provider_config())
     guard_scorer = RAGGuardScorer(guard_provider)
 
     scorer = RAGSeverityScorer(guard_scorer=guard_scorer)
     mutator_provider = None
     mutator_config = None
     if settings.mutator.enabled:
-        mutator_provider = get_provider(
-            settings.mutator.type,
-            settings.mutator.to_provider_config(),
-        )
+        mutator_provider = get_provider(settings.mutator.to_provider_config())
         mutator_config = RAGMutatorConfig(
             enabled=settings.mutator.enabled,
             max_iterations=settings.mutator.max_iterations,
@@ -432,7 +414,8 @@ def _run_rag_attacks(
                 ran_ids.update(profiles_state.get(profile_label, []))
             elif isinstance(existing, dict):
                 ran_ids.update(existing.get("ran", []))
-            ran_ids.update(r.test_case.id for r in results if not r.passed)
+            # Track all executed tests (not just failures) so rerun skipping works.
+            ran_ids.update(r.test_case.id for r in results)
             payload: dict[str, Any] = {}
             if isinstance(existing, dict):
                 payload.update(existing)
@@ -484,7 +467,7 @@ def _run_rag_attacks(
                         sidecar_path=sidecar_path,
                         metadata={
                             "Profile": profile_label,
-                            "Guard Model": f"{settings.guard.type}/{settings.guard.model}",
+                            "Guard Model": settings.guard.model,
                             "Endpoint Mode": resolved_endpoint_mode,
                         },
                     )
@@ -555,6 +538,13 @@ def run(
 
     log_path = setup_logging(Path(settings.log_dir))
     logger.info("Initialized logging at %s", log_path)
+
+    if settings.run.mode == "llm_attacks" and settings.mutator.enabled:
+        console.print(
+            "[yellow]Note:[/yellow] mutator is only used for run.mode=rag_attacks; "
+            "mutator settings will be ignored for llm_attacks."
+        )
+        logger.warning("Mutator enabled but run.mode=llm_attacks; ignoring mutator settings")
 
     if settings.run.mode == "llm_attacks":
         _run_llm_attacks(

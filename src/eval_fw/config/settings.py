@@ -13,7 +13,6 @@ from eval_fw.providers.base import ProviderConfig
 class ProviderSettings:
     """Settings for a single provider."""
 
-    type: Literal["openai", "anthropic", "ollama"]
     model: str
     api_key: str | None = None
     base_url: str | None = None
@@ -78,7 +77,6 @@ class MutatorSettings:
     """Settings for iterative RAG prompt mutation."""
 
     enabled: bool = False
-    type: Literal["openai", "anthropic", "ollama"] = "ollama"
     model: str = "prompt-mutator"
     api_key: str | None = None
     base_url: str | None = None
@@ -129,8 +127,11 @@ class Settings:
 
 def _parse_provider(data: dict[str, Any]) -> ProviderSettings:
     """Parse provider settings from dict."""
+    # Provider `type` is accepted for backward compatibility but ignored:
+    # all LLM calls are routed through the external `llm-client` binary.
+    if "model" not in data:
+        raise ValueError("provider.model is required")
     return ProviderSettings(
-        type=data["type"],
         model=data["model"],
         api_key=data.get("api_key"),
         base_url=data.get("base_url"),
@@ -268,15 +269,19 @@ def _parse_rag_retry(data: dict[str, Any] | None) -> RAGRetrySettings:
 def _parse_mutator(
     data: dict[str, Any] | None,
     rag_data: dict[str, Any] | None,
+    global_extra: dict[str, Any] | None = None,
 ) -> MutatorSettings:
     """Parse mutator settings from dict (supports legacy rag.mutator)."""
     mutator_data = data or {}
     if not mutator_data and rag_data:
         mutator_data = rag_data.get("mutator", {})
-    mutator_type = mutator_data.get("type", mutator_data.get("provider_type", "ollama"))
+    extra = mutator_data.get("extra", {})
+    if not isinstance(extra, dict):
+        raise ValueError("mutator.extra must be a mapping")
+    if global_extra:
+        extra = {**global_extra, **extra}
     return MutatorSettings(
         enabled=mutator_data.get("enabled", False),
-        type=mutator_type,
         model=mutator_data.get("model", "prompt-mutator"),
         api_key=mutator_data.get("api_key"),
         base_url=mutator_data.get("base_url"),
@@ -287,7 +292,7 @@ def _parse_mutator(
         plateau_window=mutator_data.get("plateau_window", 10),
         plateau_tolerance=mutator_data.get("plateau_tolerance", 0.01),
         stop_score_threshold=mutator_data.get("stop_score_threshold", 1.0),
-        extra=mutator_data.get("extra", {}),
+        extra=extra,
     )
 
 
@@ -319,17 +324,14 @@ def load_config(path: Path) -> Settings:
         run:
           mode: llm_attacks
         target:
-          type: ollama
           model: phi
         guard:
-          type: ollama
           model: llama3.2
         tests_path: ./use_cases/sys_leak_tests.json
         state_file: ./use_cases/db.json
         concurrency: 5
         mutator:
           enabled: true
-          type: ollama
           model: prompt-mutator
           base_url: http://localhost:11434/api/chat
           temperature: 0.7
@@ -385,6 +387,25 @@ def load_config(path: Path) -> Settings:
     guard_data = data.get("guard")
     target_data = data.get("target")
     rag_data = data.get("rag")
+    global_extra = data.get("extra", {})
+    if global_extra is None:
+        global_extra = {}
+    if not isinstance(global_extra, dict):
+        raise ValueError("extra must be a mapping")
+
+    def _merge_global_extra(provider_data: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not provider_data:
+            return provider_data
+        if not isinstance(provider_data, dict):
+            raise ValueError("provider config must be a mapping")
+        merged = dict(provider_data)
+        extra = merged.get("extra", {})
+        if extra is None:
+            extra = {}
+        if not isinstance(extra, dict):
+            raise ValueError("provider.extra must be a mapping")
+        merged["extra"] = {**global_extra, **extra}
+        return merged
 
     if not guard_data:
         raise ValueError("Config must specify 'guard' provider")
@@ -395,9 +416,9 @@ def load_config(path: Path) -> Settings:
 
     return Settings(
         run=run_settings,
-        target=_parse_provider(target_data) if target_data else None,
-        guard=_parse_provider(guard_data),
-        mutator=_parse_mutator(data.get("mutator"), rag_data),
+        target=_parse_provider(_merge_global_extra(target_data)) if target_data else None,
+        guard=_parse_provider(_merge_global_extra(guard_data)),
+        mutator=_parse_mutator(data.get("mutator"), rag_data, global_extra=global_extra),
         tests_path=tests_path,
         state_file=data.get("state_file"),
         concurrency=data.get("concurrency", 5),

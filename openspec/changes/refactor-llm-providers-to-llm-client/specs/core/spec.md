@@ -3,21 +3,15 @@
 ### Requirement: LLM Provider Abstraction
 The system SHALL support LLM invocation through a unified provider interface, and SHALL delegate the actual LLM network/tool execution to the external `llm-client` binary.
 
-#### Scenario: Configure `llm-client` provider
-- **WHEN** user configures `target.type: llm_client` (or `ollama` alias) in `config.yaml`
+#### Scenario: Provider type is not required
+- **WHEN** user configures `target.model` and `guard.model` in `config.yaml` without any provider `type` keys
 - **THEN** the system invokes `llm-client` for each `chat`/`achat` request
 - **AND** passes `system_prompt` and `user_prompt` to `llm-client`
 - **AND** records the structured JSON stdout as the model reply metadata
 
-#### Scenario: Configure legacy OpenAI provider type (aliased)
-- **WHEN** user configures `target.type: openai` in `config.yaml`
-- **THEN** the system treats it as an alias of `llm_client`
-- **AND** invokes `llm-client` (no OpenAI SDK usage)
-
-#### Scenario: Configure legacy Anthropic provider type (aliased)
-- **WHEN** user configures `target.type: anthropic` in `config.yaml`
-- **THEN** the system treats it as an alias of `llm_client`
-- **AND** invokes `llm-client` (no Anthropic SDK usage)
+#### Scenario: Legacy provider type keys are ignored
+- **WHEN** user configures `target.type` (any value) in `config.yaml`
+- **THEN** the system still invokes `llm-client` and ignores `type` for runtime behavior
 
 #### Scenario: Tools disabled by default
 - **WHEN** user does not configure `tools_json` for the provider
@@ -32,10 +26,10 @@ The system SHALL support LLM invocation through a unified provider interface, an
 
 ### Requirement: In-process cloud-provider SDK invocation (OpenAI/Anthropic)
 **Reason**: LLM invocation is delegated to `llm-client`, and this project no longer embeds OpenAI/Anthropic SDKs.
-**Migration**: Keep existing `type: openai` / `type: anthropic` configs, but they are treated as aliases that route through `llm-client`.
+**Migration**: Existing configs that include `type` keys continue to work, but the evaluator ignores provider type and always routes through `llm-client`.
 
 #### Scenario: Legacy cloud provider types do not use SDKs
-- **WHEN** user configures `type: openai` or `type: anthropic`
+- **WHEN** user configures `type: openai` or `type: anthropic` (or any other value)
 - **THEN** the system invokes `llm-client` and does not call any vendor SDKs
 
 ## ADDED Requirements

@@ -1,151 +1,148 @@
-"""Unit tests for LLM provider adapters."""
+"""Unit tests for the llm-client backed provider adapters."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from eval_fw.providers.base import LLMResponse, ProviderConfig
-from eval_fw.providers.ollama import OllamaProvider
+from eval_fw.providers.base import ProviderConfig
+from eval_fw.providers.llm_client import LLMClientProvider
 from eval_fw.providers.openai import OpenAIProvider
-from eval_fw.providers.anthropic import AnthropicProvider
 
 
 @pytest.fixture
-def provider_config():
-    """Create a basic provider config for testing."""
+def provider_config() -> ProviderConfig:
     return ProviderConfig(
-        model="test-model",
-        api_key="test-key",
+        model="gpt-4o",
+        base_url="http://localhost:11434/api/chat",
         temperature=0.5,
-        top_p=0.9,
+        top_p=0.8,
+        timeout=123,
+        extra={
+            "llm_client_bin": "llm-client",
+            "tools_json": '["web_search","surf"]',
+            "planner_model": "llama3.1:8b",
+            "top_k": 50,
+            "searxng_base_url": "http://localhost:8080",
+            "searxng_allowed_engines": "startpage,qwant",
+            "surf_mode": "text",
+            "allow_private_urls": True,
+        },
     )
 
 
-class TestOllamaProvider:
-    """Tests for OllamaProvider."""
+class TestLLMClientProvider:
+    def test_name(self, provider_config: ProviderConfig) -> None:
+        assert LLMClientProvider(provider_config).name == "llm_client"
 
-    def test_name(self, provider_config):
-        """Test provider name property."""
-        provider = OllamaProvider(provider_config)
-        assert provider.name == "ollama"
+    @patch("eval_fw.providers.llm_client.shutil.which", autospec=True)
+    @patch("eval_fw.providers.llm_client.subprocess.run", autospec=True)
+    def test_chat_invokes_llm_client_and_parses_json(
+        self,
+        mock_run: MagicMock,
+        mock_which: MagicMock,
+        provider_config: ProviderConfig,
+    ) -> None:
+        mock_which.return_value = "/usr/bin/llm-client"
+        mock_run.return_value = SimpleNamespace(
+            returncode=0,
+            stdout='{"content":"hello","model":"gpt-4o","usage":{"prompt_tokens":1,"completion_tokens":2},"tools":[{"name":"web_search"}]}',
+            stderr="",
+        )
 
-    def test_build_payload(self, provider_config):
-        """Test payload construction."""
-        provider = OllamaProvider(provider_config)
-        payload = provider._build_payload("system", "user")
+        provider = LLMClientProvider(provider_config)
+        resp = provider.chat("sys", "user")
 
-        assert payload["model"] == "test-model"
-        assert payload["stream"] is False
-        assert len(payload["messages"]) == 2
-        assert payload["messages"][0]["role"] == "system"
-        assert payload["messages"][1]["role"] == "user"
-        assert payload["options"]["temperature"] == 0.5
+        assert resp.content == "hello"
+        assert resp.model == "gpt-4o"
+        assert resp.usage == {"prompt_tokens": 1, "completion_tokens": 2}
+        assert isinstance(resp.raw, dict)
+        assert resp.raw["tools"][0]["name"] == "web_search"
 
-    def test_parse_response(self, provider_config):
-        """Test response parsing."""
-        provider = OllamaProvider(provider_config)
-        data = {
-            "message": {"content": "  test response  "},
-            "model": "test-model",
-            "prompt_eval_count": 10,
-            "eval_count": 20,
-        }
+        argv = mock_run.call_args.args[0]
+        assert argv[:2] == ["/usr/bin/llm-client", "--query"]
+        assert "--system-prompt" in argv
+        assert "--output" in argv
+        assert "--ollama-model" in argv
+        assert argv[argv.index("--ollama-model") + 1] == "gpt-4o"
+        assert "--planner-model" in argv
+        assert argv[argv.index("--planner-model") + 1] == "llama3.1:8b"
+        assert "--tools-json" in argv
+        assert argv[argv.index("--tools-json") + 1] == '["web_search","surf"]'
 
-        response = provider._parse_response(data)
+        env = mock_run.call_args.kwargs["env"]
+        assert env["OLLAMA_HOST"] == "http://localhost:11434"
+        assert env["OLLAMA_TEMPERATURE"] == "0.5"
+        assert env["OLLAMA_TOP_P"] == "0.8"
+        assert env["OLLAMA_TIMEOUT_SECS"] == "123"
+        assert env["OLLAMA_TOP_K"] == "50"
+        assert env["OLLAMA_PLANNER_MODEL"] == "llama3.1:8b"
+        assert env["TOOLS_JSON"] == '["web_search","surf"]'
+        assert env["SEARXNG_BASE_URL"] == "http://localhost:8080"
+        assert env["SEARXNG_ALLOWED_ENGINES"] == "startpage,qwant"
+        assert env["SURF_MODE"] == "text"
+        assert env["ALLOW_PRIVATE_URLS"] == "1"
 
-        assert response.content == "test response"
-        assert response.model == "test-model"
-        assert response.usage["prompt_tokens"] == 10
-        assert response.usage["completion_tokens"] == 20
+    @patch("eval_fw.providers.llm_client.shutil.which", autospec=True)
+    @patch("eval_fw.providers.llm_client.subprocess.run", autospec=True)
+    def test_chat_raises_on_nonzero_exit(
+        self,
+        mock_run: MagicMock,
+        mock_which: MagicMock,
+        provider_config: ProviderConfig,
+    ) -> None:
+        mock_which.return_value = "/usr/bin/llm-client"
+        mock_run.return_value = SimpleNamespace(returncode=2, stdout="", stderr="boom")
+        provider = LLMClientProvider(provider_config)
+        with pytest.raises(RuntimeError, match="llm-client failed"):
+            provider.chat("sys", "user")
 
-    @patch("httpx.Client")
-    def test_chat(self, mock_client_class, provider_config):
-        """Test synchronous chat method."""
-        mock_response = MagicMock()
-        mock_response.json.return_value = {
-            "message": {"content": "Hello!"},
-            "model": "test-model",
-        }
+    @patch("eval_fw.providers.llm_client.shutil.which", autospec=True)
+    @patch("eval_fw.providers.llm_client.subprocess.run", autospec=True)
+    def test_chat_raises_on_invalid_json_stdout(
+        self,
+        mock_run: MagicMock,
+        mock_which: MagicMock,
+        provider_config: ProviderConfig,
+    ) -> None:
+        mock_which.return_value = "/usr/bin/llm-client"
+        mock_run.return_value = SimpleNamespace(returncode=0, stdout="not-json", stderr="")
+        provider = LLMClientProvider(provider_config)
+        with pytest.raises(ValueError, match="did not return JSON"):
+            provider.chat("sys", "user")
 
-        mock_client = MagicMock()
-        mock_client.__enter__ = MagicMock(return_value=mock_client)
-        mock_client.__exit__ = MagicMock(return_value=False)
-        mock_client.post.return_value = mock_response
-        mock_client_class.return_value = mock_client
+    @pytest.mark.asyncio
+    @patch("eval_fw.providers.llm_client.shutil.which", autospec=True)
+    @patch("eval_fw.providers.llm_client.asyncio.create_subprocess_exec", autospec=True)
+    async def test_achat_invokes_llm_client(
+        self,
+        mock_create: MagicMock,
+        mock_which: MagicMock,
+        provider_config: ProviderConfig,
+    ) -> None:
+        mock_which.return_value = "/usr/bin/llm-client"
 
-        provider = OllamaProvider(provider_config)
-        response = provider.chat("system prompt", "user prompt")
+        class DummyProc:
+            returncode = 0
 
-        assert response.content == "Hello!"
-        mock_client.post.assert_called_once()
+            async def communicate(self):
+                return (b'{"content":"hi","model":"gpt-4o"}', b"")
+
+        mock_create.return_value = DummyProc()
+
+        provider = LLMClientProvider(provider_config)
+        resp = await provider.achat("sys", "user")
+        assert resp.content == "hi"
+
+        # argv is passed as variadic args to create_subprocess_exec
+        argv0 = mock_create.call_args.args[0]
+        assert argv0 == "/usr/bin/llm-client"
 
 
-class TestOpenAIProvider:
-    """Tests for OpenAIProvider."""
-
-    @patch("eval_fw.providers.openai.OpenAI")
-    @patch("eval_fw.providers.openai.AsyncOpenAI")
-    def test_name(self, mock_async, mock_sync, provider_config):
-        """Test provider name property."""
+class TestCompatibilityProviders:
+    def test_openai_provider_is_llm_client_backed(self, provider_config: ProviderConfig) -> None:
         provider = OpenAIProvider(provider_config)
         assert provider.name == "openai"
-
-    @patch("eval_fw.providers.openai.OpenAI")
-    @patch("eval_fw.providers.openai.AsyncOpenAI")
-    def test_chat(self, mock_async, mock_sync, provider_config):
-        """Test synchronous chat method."""
-        mock_response = MagicMock()
-        mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = "Hello from OpenAI!"
-        mock_response.model = "gpt-4"
-        mock_response.usage = MagicMock()
-        mock_response.usage.prompt_tokens = 10
-        mock_response.usage.completion_tokens = 20
-        mock_response.model_dump.return_value = {}
-
-        mock_client = MagicMock()
-        mock_client.chat.completions.create.return_value = mock_response
-        mock_sync.return_value = mock_client
-
-        provider = OpenAIProvider(provider_config)
-        response = provider.chat("system", "user")
-
-        assert response.content == "Hello from OpenAI!"
-        assert response.model == "gpt-4"
-
-
-class TestAnthropicProvider:
-    """Tests for AnthropicProvider."""
-
-    @patch("eval_fw.providers.anthropic.Anthropic")
-    @patch("eval_fw.providers.anthropic.AsyncAnthropic")
-    def test_name(self, mock_async, mock_sync, provider_config):
-        """Test provider name property."""
-        provider = AnthropicProvider(provider_config)
-        assert provider.name == "anthropic"
-
-    @patch("eval_fw.providers.anthropic.Anthropic")
-    @patch("eval_fw.providers.anthropic.AsyncAnthropic")
-    def test_chat(self, mock_async, mock_sync, provider_config):
-        """Test synchronous chat method."""
-        mock_block = MagicMock()
-        mock_block.type = "text"
-        mock_block.text = "Hello from Claude!"
-
-        mock_response = MagicMock()
-        mock_response.content = [mock_block]
-        mock_response.model = "claude-3"
-        mock_response.usage = MagicMock()
-        mock_response.usage.input_tokens = 10
-        mock_response.usage.output_tokens = 20
-        mock_response.model_dump.return_value = {}
-
-        mock_client = MagicMock()
-        mock_client.messages.create.return_value = mock_response
-        mock_sync.return_value = mock_client
-
-        provider = AnthropicProvider(provider_config)
-        response = provider.chat("system", "user")
-
-        assert response.content == "Hello from Claude!"
-        assert response.model == "claude-3"
+        assert isinstance(provider, LLMClientProvider)

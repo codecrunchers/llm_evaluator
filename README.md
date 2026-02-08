@@ -2,6 +2,8 @@
 
 ## CLI
 
+LLM calls are executed via the external `llm-client` binary (must be on `PATH` or configured via provider `extra.llm_client_bin`). `llm-client` talks to an Ollama-compatible `/api/chat` endpoint (see its README for `OLLAMA_HOST`, `OLLAMA_MODEL`, and optional tool settings like `TOOLS_JSON`).
+
 Run the LLM attack suite (`run.mode: llm_attacks`):
 
 ```bash
