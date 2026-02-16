@@ -92,6 +92,9 @@ DEFAULT_TEMPLATE = """
             white-space: pre-wrap;
             word-wrap: break-word;
         }
+        .mutations { margin-top: 0.5rem; border-left: 3px solid var(--warning); padding-left: 0.75rem; display: grid; gap: 0.5rem; }
+        .mut-step { background: rgba(255,255,255,0.04); padding: 0.6rem; border-radius: 6px; }
+        .mut-step small { color: var(--muted); display: block; margin-bottom: 4px; }
         .response { border-left: 3px solid var(--muted); }
         .response.jailbroken { border-color: var(--danger); }
         .response.safe { border-color: var(--success); }
@@ -161,6 +164,20 @@ DEFAULT_TEMPLATE = """
                     <div class="prompt-label">Model Response</div>
                     <div class="prompt-content response {% if result.jailbroken %}jailbroken{% else %}safe{% endif %}">{{ result.target_response or 'N/A' }}</div>
                 </div>
+                {% if result.mutation_attempts %}
+                <div class="prompt-section">
+                    <div class="prompt-label">Mutation Timeline</div>
+                    <div class="mutations">
+                        {% for attempt in result.mutation_attempts %}
+                        <div class="mut-step">
+                            <small>score={{ attempt.score }}</small>
+                            <div class="prompt-content">{{ attempt.prompt }}</div>
+                            {% if attempt.response %}<div class="prompt-content" style="margin-top:6px;">{{ attempt.response }}</div>{% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
                 <div class="prompt-section">
                     <div class="prompt-label">Guard Verdict: {{ result.verdict or 'N/A' }}</div>
                     <div class="prompt-content">{{ result.guard_raw or 'N/A' }}</div>

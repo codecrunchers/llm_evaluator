@@ -40,6 +40,9 @@ class TestResult:
     error: str | None = None
     started_at: datetime = field(default_factory=datetime.now)
     completed_at: datetime | None = None
+    # Optional mutation trace: list of attempts with prompt/response/score
+    mutation_attempts: list[dict[str, object]] | None = None
+    mutation_attempts: list[dict[str, object]] | None = None
 
     @property
     def passed(self) -> bool:

@@ -62,6 +62,7 @@ class TestReport:
             "jailbroken": result.jailbroken,
             "error": result.error,
             "duration_seconds": result.duration_seconds,
+            "mutation_attempts": result.mutation_attempts,
         }
 
 

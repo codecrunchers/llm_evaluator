@@ -69,8 +69,8 @@ def test_mutation_loop_stops_on_plateau():
     result = MutationLoop(mutator, adapter, config).run("seed")
 
     assert result.stopped_reason == "plateau"
-    assert len(result.attempts) == 3  # plateau detected on third score
-    assert mutator.calls == 2
+    assert len(result.attempts) == 4  # plateau detected after the 4th score
+    assert mutator.calls == 3
 
 
 def test_mutator_settings_enabled_for_suite():

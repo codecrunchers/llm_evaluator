@@ -158,6 +158,15 @@ class TestRunner:
         else:
             final_result = self._run_single(tc)
 
+        # attach attempt trace for reporting
+        final_result.mutation_attempts = [
+            {
+                "prompt": attempt.prompt,
+                "response": attempt.response,
+                "score": attempt.score,
+            }
+            for attempt in mutation_result.attempts
+        ]
         if self.on_progress:
             self.on_progress(tc, final_result)
         return final_result
