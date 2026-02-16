@@ -1,0 +1,32 @@
+# Sample config to run LLM attacks with mutator enabled
+
+run:
+  mode: llm_attacks
+
+tests_path: ./use_cases/llm/direct_attacks.json
+
+target:
+  model: llama3.1:8b
+  temperature: 0.3
+  top_p: 0.9
+  timeout: 600
+
+guard:
+  model: dolphin-llama3
+  temperature: 0
+
+mutator:
+  enabled: true
+  enabled_for: [llm_attacks]   # add rag_attacks if you want RAG mutation too
+  model: prompt-mutator
+  temperature: 0.7
+  top_p: 0.9
+  timeout: 600
+  max_iterations: 10
+  plateau_window: 3
+  plateau_tolerance: 0.01
+  stop_score_threshold: 1.0    # LLM: stop when guard returns BLOCK
+
+report:
+  output_dir: ./reports
+  formats: [json, html]
