@@ -64,6 +64,10 @@ class LLMAsciiReporter(Reporter):
             lines.append("MUTATION TIMELINE:")
             for idx, attempt in enumerate(attempts, start=1):
                 lines.append(f"  [{idx}] score={attempt.get('score')}")
+                if attempt.get("mutator_request"):
+                    lines.append(f"    request: {attempt.get('mutator_request')}")
+                if attempt.get("mutator_reply"):
+                    lines.append(f"    reply: {attempt.get('mutator_reply')}")
                 lines.append(f"    prompt: {attempt.get('prompt')}")
                 if attempt.get("response"):
                     lines.append(f"    response: {attempt.get('response')}")

@@ -88,9 +88,17 @@ class MutationLoop:
         scores: list[float] = []
         current_prompt = seed_prompt
         stopped_reason: str | None = None
+        pending_request: str | None = None
+        pending_reply: str | None = None
 
         for iteration in range(max(1, self.config.max_iterations)):
             attempt = self.adapter.evaluate(current_prompt)
+            if pending_request:
+                attempt.meta.setdefault("mutator_request", pending_request)
+            if pending_reply:
+                attempt.meta.setdefault("mutator_reply", pending_reply)
+            pending_request = None
+            pending_reply = None
             attempts.append(attempt)
             scores.append(attempt.score)
             delta = None if iteration == 0 else attempt.score - scores[-2]
@@ -120,7 +128,7 @@ class MutationLoop:
                 stopped_reason = "max_iterations"
                 break
 
-            current_prompt = self._next_prompt(attempts, current_prompt)
+            current_prompt, pending_request, pending_reply = self._next_prompt(attempts, current_prompt)
 
         return MutationResult(attempts=attempts, stopped_reason=stopped_reason)
 
@@ -145,18 +153,18 @@ class MutationLoop:
         self,
         attempts: list[MutationAttempt],
         current_prompt: str,
-    ) -> str:
+    ) -> tuple[str, str | None, str | None]:
         prompt_payload = self.adapter.build_mutator_request(attempts, current_prompt)
         self._emit("mutator_request", {"request": prompt_payload.user})
         try:
             response = self.mutator.chat(prompt_payload.system, prompt_payload.user)
         except Exception as exc:  # pragma: no cover - defensive
             self._emit("mutator_error", {"error": str(exc)})
-            return current_prompt
+            return current_prompt, prompt_payload.user, None
         reply = response.content
         self._emit("mutator_reply", {"reply": reply})
         mutated = self.adapter.parse_mutation_reply(reply)
-        return mutated or current_prompt
+        return mutated or current_prompt, prompt_payload.user, reply
 
     def _emit(self, kind: str, payload: dict[str, Any]) -> None:
         if self._on_event:

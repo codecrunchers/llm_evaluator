@@ -171,6 +171,8 @@ DEFAULT_TEMPLATE = """
                         {% for attempt in result.mutation_attempts %}
                         <div class="mut-step">
                             <small>score={{ attempt.score }}</small>
+                            {% if attempt.mutator_request %}<small>request: {{ attempt.mutator_request }}</small>{% endif %}
+                            {% if attempt.mutator_reply %}<small>reply: {{ attempt.mutator_reply }}</small>{% endif %}
                             <div class="prompt-content">{{ attempt.prompt }}</div>
                             {% if attempt.response %}<div class="prompt-content" style="margin-top:6px;">{{ attempt.response }}</div>{% endif %}
                         </div>

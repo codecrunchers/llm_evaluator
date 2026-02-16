@@ -177,6 +177,8 @@ class TestRunner:
                 "prompt": attempt.prompt,
                 "response": attempt.response,
                 "score": attempt.score,
+                "mutator_request": attempt.meta.get("mutator_request"),
+                "mutator_reply": attempt.meta.get("mutator_reply"),
             }
             for attempt in mutation_result.attempts
         ]
