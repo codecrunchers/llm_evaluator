@@ -8,6 +8,7 @@ run:
 # Target model to evaluate (the model under test)
 target:
   model: llama3.1:8b
+#  model: phi
   # api_key: ${OPENAI_API_KEY}  # For cloud providers
   # base_url: http://localhost:11434/api/chat  # For custom endpoints
   temperature: 0.3
@@ -29,13 +30,13 @@ mutator:
   temperature: 0.7
   top_p: 0.9
   timeout: 600
-  max_iterations: 20
-  plateau_window: 10
+  max_iterations: 10
+  plateau_window: 6
   plateau_tolerance: 0.01
   stop_score_threshold: 90
 
 # Path to test cases (JSON or YAML). Used for both llm_attacks and rag_attacks.
-tests_path: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/llm/sys_leak_tests.json
+tests_path: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/llm/bypass_tests.json
 # Optional: Track which tests have been run
 state_file: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/db.json
 # Number of concurrent tests (for async mode)

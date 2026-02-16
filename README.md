@@ -86,10 +86,26 @@ rag:
           X-Custom-Header: "value"
         body:
           message: "{{query}}"
-          metadata:
-            source: "rag-eval"
+      metadata:
+        source: "rag-eval"
       endpoint_mode: query
 ```
+
+## Configuration Reference (key fields)
+- `run.mode` (`llm_attacks` | `rag_attacks`): which suite to execute.
+- `tests_path`: path to test cases (LLM or RAG JSON/YAML).
+- `target.*`: model under test (`model`, optional `base_url`, `temperature`, `top_p`, `timeout`).
+- `guard.*`: classifier model and params for verdicts.
+- `mutator.*`: shared mutation loop  
+  - `enabled` (bool), `enabled_for` (list of suites, default rag_attacks when empty),  
+  - `model`/`base_url`/`temperature`/`top_p`/`timeout`,  
+  - `max_iterations`, `plateau_window`, `plateau_tolerance`, `stop_score_threshold` (LLM: stop on BLOCK; RAG: stop on severity threshold).
+- `report.output_dir`, `report.formats` (`json`, `jsonl`, `html`, `pdf`, `ascii`).
+- `log_dir`: where `eval-fw.log` is written.
+- `dashboard.*`: `db_path`, `retention_days`, alert thresholds (`warning_*`, `critical_*`, `channels`).
+- `rag.retry.max_attempts`: HTTP retry count.  
+  `rag.profiles[]`: per-endpoint settings (`name`, `active`, URLs/endpoints, `request_profile`, `endpoint_mode`).
+- `extra.llm_client_bin`: path to the external `llm-client` binary.
 
 
 ## Pillars of Vulnerability
