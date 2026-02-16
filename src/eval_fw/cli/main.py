@@ -32,6 +32,8 @@ from eval_fw.reporting.dashboard.collector import DashboardCollector
 from eval_fw.reporting.dashboard.alerting import AlertEngine
 from eval_fw.reporting.dashboard.report import DashboardReporter, DashboardTrends
 from eval_fw.reporting.dashboard.recommendations import RecommendationEngine
+from eval_fw.reporting.llm_ascii_report import LLMAsciiReporter
+from eval_fw.reporting.llm_ascii_report import LLMAsciiReporter
 from eval_fw.rag import (
     RAGClient,
     RAGTestCase,
@@ -216,8 +218,10 @@ def _run_llm_attacks(
 
     reporters = {
         "json": JSONReporter(),
+        "jsonl": LLMJSONSidecar(),
         "html": HTMLReporter(),
         "pdf": PDFReporter(),
+        "ascii": LLMAsciiReporter(),
     }
 
     for fmt in report_formats:

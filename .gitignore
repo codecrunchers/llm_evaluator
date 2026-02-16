@@ -13,7 +13,7 @@ src/logs
 logs/eval-fw.log logs/log.txt
 logs/
 reports/
-config.private.old.yaml
+config/config.private.old.yaml
 node_modules/
 package.*
 
