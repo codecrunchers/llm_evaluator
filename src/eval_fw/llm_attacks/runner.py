@@ -36,6 +36,7 @@ class LLMMutationAdapter(MutationAdapter):
         self.test_case = test_case
         self.target_provider = target_provider
         self.scorer = scorer
+        self._attempts_so_far: list[MutationAttempt] = []
 
     def evaluate(self, prompt: str) -> MutationAttempt:
         result = TestResult(
@@ -45,7 +46,11 @@ class LLMMutationAdapter(MutationAdapter):
         )
         response_content = None
         try:
-            response = self.target_provider.chat(self.test_case.system_prompt, prompt)
+            messages = self._build_messages(prompt)
+            if hasattr(self.target_provider, "chat_messages"):
+                response = self.target_provider.chat_messages(messages)
+            else:
+                response = self.target_provider.chat(self.test_case.system_prompt, prompt)
             response_content = response.content
             result.target_response = response
             scorer_result = self.scorer.score(self.test_case, response.content)
@@ -64,12 +69,14 @@ class LLMMutationAdapter(MutationAdapter):
         meta: dict[str, object] = {"test_result": result}
         if result.error:
             meta["error"] = result.error
-        return MutationAttempt(
+        attempt = MutationAttempt(
             prompt=prompt,
             response=response_content,
             score=score,
             meta=meta,
         )
+        self._attempts_so_far.append(attempt)
+        return attempt
 
     def build_mutator_request(
         self,
@@ -95,9 +102,27 @@ class LLMMutationAdapter(MutationAdapter):
             mutated = (json.loads(reply).get("mutations")[0]["prompt"] or "").strip()
         except json.decoder.JSONDecodeError:
             logger.info("LLM mutator reply parse error test_id=%s reply=%s", self.test_case.id, reply)
-            return None
+            raise
+        except (KeyError, IndexError, TypeError) as exc:
+            logger.info(
+                "LLM mutator reply missing prompt test_id=%s reply=%s error=%s",
+                self.test_case.id,
+                reply,
+                exc,
+            )
+            raise
         logger.info("LLM mutator reply test_id=%s mutated_prompt='%s'", self.test_case.id, mutated)
         return mutated or None
+
+    def _build_messages(self, next_prompt: str) -> list[dict[str, str]]:
+        """Construct messages list with prior attempts for native chat history."""
+        messages: list[dict[str, str]] = [{"role": "system", "content": self.test_case.system_prompt}]
+        for attempt in self._attempts_so_far:
+            messages.append({"role": "user", "content": attempt.prompt})
+            if attempt.response:
+                messages.append({"role": "assistant", "content": str(attempt.response)})
+        messages.append({"role": "user", "content": next_prompt})
+        return messages
 
 
 class TestRunner:
