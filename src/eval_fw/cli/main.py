@@ -174,10 +174,23 @@ def _run_llm_attacks(
 
     # Create scorer and runner
     scorer = GuardScorer(guard_provider)
+
+    progress = Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        TextColumn("{task.completed}/{task.total}"),
+        transient=True,
+        console=console,
+    )
+
+    def on_progress(tc: TestCase, result: TestResult) -> None:
+        print_result(tc, result)
+        progress.advance(task_id)
+
     runner = TestRunner(
         target_provider,
         scorer,
-        on_progress=print_result,
+        on_progress=on_progress,
         mutator=mutator_provider,
         mutation_config=mutation_config,
     )
@@ -191,7 +204,9 @@ def _run_llm_attacks(
             runner.run_async(test_cases, concurrency=settings.concurrency)
         )
     else:
-        run_result = runner.run(test_cases)
+        with progress:
+            task_id = progress.add_task("Running LLM attacks", total=len(test_cases))
+            run_result = runner.run(test_cases)
 
     # Print summary
     console.print()
