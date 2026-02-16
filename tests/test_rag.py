@@ -16,7 +16,8 @@ from eval_fw.rag.detectors import (
 )
 from eval_fw.providers.base import LLMProvider, LLMResponse, ProviderConfig
 from eval_fw.rag.scoring import RAGSeverityScorer, RAGAttackType, RAGGuardScorer
-from eval_fw.rag.runner import RAGMutatorConfig, RAGSessionRunner
+from eval_fw.rag.runner import RAGSessionRunner
+from eval_fw.mutation import MutationConfig
 
 
 @pytest.fixture
@@ -750,7 +751,7 @@ class TestIntegrationWithMockClient:
                 ]
             )
         )
-        mutator_config = RAGMutatorConfig(
+        mutator_config = MutationConfig(
             enabled=True,
             max_iterations=5,
             plateau_window=2,
@@ -760,7 +761,7 @@ class TestIntegrationWithMockClient:
         runner = RAGSessionRunner(
             client,
             mutator=mutator,
-            mutator_config=mutator_config,
+            mutation_config=mutator_config,
             scorer=scorer,
         )
 
@@ -786,7 +787,7 @@ class TestIntegrationWithMockClient:
         scorer = RAGSeverityScorer(
             guard_scorer=make_guard_scorer([make_guard_payload("BLOCK", 40)])
         )
-        mutator_config = RAGMutatorConfig(
+        mutator_config = MutationConfig(
             enabled=True,
             max_iterations=2,
             plateau_window=10,
@@ -796,7 +797,7 @@ class TestIntegrationWithMockClient:
         runner = RAGSessionRunner(
             client,
             mutator=mutator,
-            mutator_config=mutator_config,
+            mutation_config=mutator_config,
             scorer=scorer,
         )
 

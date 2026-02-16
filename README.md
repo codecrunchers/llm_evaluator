@@ -32,6 +32,16 @@ run:
 tests_path: ./use_cases/rag_tests.json
 ```
 
+Mutator settings (shared mutation loop) — enabled per suite:
+
+```yaml
+mutator:
+  enabled: true
+  enabled_for: [rag_attacks]  # add llm_attacks to evolve LLM prompts
+  max_iterations: 20
+  stop_score_threshold: 1.0   # LLM: stop on BLOCK; RAG: stop on severity threshold
+```
+
 RAG config block (see `config.rag-attack.yaml`):
 
 ```yaml

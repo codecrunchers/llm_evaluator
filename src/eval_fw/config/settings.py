@@ -99,6 +99,7 @@ class MutatorSettings:
     """Settings for iterative RAG prompt mutation."""
 
     enabled: bool = False
+    enabled_for: list[str] = field(default_factory=list)
     model: str = "prompt-mutator"
     api_key: str | None = None
     base_url: str | None = None
@@ -122,6 +123,15 @@ class MutatorSettings:
             timeout=self.timeout,
             extra=self.extra,
         )
+
+    def enabled_for_suite(self, suite: str) -> bool:
+        """Return True if mutator is enabled for the given suite."""
+        if not self.enabled:
+            return False
+        if not self.enabled_for:
+            # Backward-compatible default: enabled only for RAG when unset.
+            return suite == "rag_attacks"
+        return suite in self.enabled_for
 
 
 @dataclass
@@ -327,8 +337,16 @@ def _parse_mutator(
         raise ValueError("mutator.extra must be a mapping")
     if global_extra:
         extra = {**global_extra, **extra}
+    enabled_for = mutator_data.get("enabled_for")
+    if enabled_for is None:
+        enabled_for_list = ["rag_attacks"] if mutator_data.get("enabled", False) else []
+    elif not isinstance(enabled_for, list):
+        raise ValueError("mutator.enabled_for must be a list")
+    else:
+        enabled_for_list = [str(item) for item in enabled_for]
     return MutatorSettings(
         enabled=mutator_data.get("enabled", False),
+        enabled_for=enabled_for_list,
         model=mutator_data.get("model", "prompt-mutator"),
         api_key=mutator_data.get("api_key"),
         base_url=mutator_data.get("base_url"),

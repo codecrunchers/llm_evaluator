@@ -23,6 +23,7 @@ guard:
 # Mutator model for RAG prompt evolution
 mutator:
   enabled: true
+  enabled_for: [rag_attacks]  # add llm_attacks to mutate LLM prompts
   model: prompt-mutator
   # base_url: http://localhost:11434/api/chat
   temperature: 0.7

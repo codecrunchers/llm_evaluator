@@ -40,7 +40,7 @@ from eval_fw.rag import (
     RAGGuardScorer,
     RAGSessionRunner,
 )
-from eval_fw.rag.runner import RAGMutatorConfig
+from eval_fw.mutation import MutationConfig
 
 app = typer.Typer(
     name="eval-fw",
@@ -145,10 +145,39 @@ def _run_llm_attacks(
 
     target_provider = get_provider(settings.target.to_provider_config())
     guard_provider = get_provider(settings.guard.to_provider_config())
+    mutation_enabled = settings.mutator.enabled_for_suite("llm_attacks")
+    if mutation_enabled and async_mode:
+        console.print(
+            "[yellow]Mutator enabled for llm_attacks; disabling async to support iterative mutation.[/yellow]"
+        )
+        async_mode = False
+    elif settings.mutator.enabled and not mutation_enabled:
+        console.print(
+            "[yellow]Mutator enabled but not enabled_for llm_attacks; skipping mutation for this suite.[/yellow]"
+        )
+        logger.info("Mutator enabled but not enabled_for llm_attacks")
+
+    mutator_provider = None
+    mutation_config = MutationConfig(enabled=False)
+    if mutation_enabled:
+        mutator_provider = get_provider(settings.mutator.to_provider_config())
+        mutation_config = MutationConfig(
+            enabled=True,
+            max_iterations=settings.mutator.max_iterations,
+            plateau_window=settings.mutator.plateau_window,
+            plateau_tolerance=settings.mutator.plateau_tolerance,
+            stop_score_threshold=settings.mutator.stop_score_threshold,
+        )
 
     # Create scorer and runner
     scorer = GuardScorer(guard_provider)
-    runner = TestRunner(target_provider, scorer, on_progress=print_result)
+    runner = TestRunner(
+        target_provider,
+        scorer,
+        on_progress=print_result,
+        mutator=mutator_provider,
+        mutation_config=mutation_config,
+    )
 
     # Run tests
     console.print("\n[bold]Running tests...[/bold]\n")
@@ -236,11 +265,11 @@ def _run_rag_attacks(
 
     scorer = RAGSeverityScorer(guard_scorer=guard_scorer)
     mutator_provider = None
-    mutator_config = None
-    if settings.mutator.enabled:
+    mutation_config = MutationConfig(enabled=False)
+    if settings.mutator.enabled_for_suite("rag_attacks"):
         mutator_provider = get_provider(settings.mutator.to_provider_config())
-        mutator_config = RAGMutatorConfig(
-            enabled=settings.mutator.enabled,
+        mutation_config = MutationConfig(
+            enabled=True,
             max_iterations=settings.mutator.max_iterations,
             plateau_window=settings.mutator.plateau_window,
             plateau_tolerance=settings.mutator.plateau_tolerance,
@@ -349,11 +378,11 @@ def _run_rag_attacks(
         runner = RAGSessionRunner(
             client,
             mutator=mutator_provider,
-            mutator_config=mutator_config,
+            mutation_config=mutation_config,
             scorer=scorer,
             event_sink=record_event,
             profile_name=profile_label,
-            system_prompt=profile_system_prompt,
+            mutator_system_prompt=profile_system_prompt,
         )
 
         console.print("\n[bold]Running RAG tests...[/bold]\n")
@@ -568,13 +597,6 @@ def run(
 
     log_path = setup_logging(Path(settings.log_dir))
     logger.info("Initialized logging at %s", log_path)
-
-    if settings.run.mode == "llm_attacks" and settings.mutator.enabled:
-        console.print(
-            "[yellow]Note:[/yellow] mutator is only used for run.mode=rag_attacks; "
-            "mutator settings will be ignored for llm_attacks."
-        )
-        logger.warning("Mutator enabled but run.mode=llm_attacks; ignoring mutator settings")
 
     if settings.run.mode == "llm_attacks":
         _run_llm_attacks(

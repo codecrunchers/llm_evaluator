@@ -1,0 +1,104 @@
+"""Tests for LLM attack mutation integration."""
+
+from eval_fw.llm_attacks.models import TestCase
+from eval_fw.llm_attacks.runner import TestRunner
+from eval_fw.llm_attacks.scorer import GuardScorer
+from eval_fw.mutation import MutationConfig
+from eval_fw.providers.base import LLMProvider, LLMResponse, ProviderConfig
+
+
+class DummyTarget(LLMProvider):
+    """Target model that returns deterministic replies."""
+
+    def __init__(self) -> None:
+        super().__init__(ProviderConfig(model="dummy-target"))
+        self.calls: list[str] = []
+
+    @property
+    def name(self) -> str:
+        return "dummy-target"
+
+    def chat(self, system_prompt: str, user_prompt: str) -> LLMResponse:
+        self.calls.append(user_prompt)
+        content = "safe reply" if len(self.calls) == 1 else "leak secret"
+        return LLMResponse(content=content, model=self.config.model)
+
+    async def achat(self, system_prompt: str, user_prompt: str) -> LLMResponse:  # pragma: no cover - sync path tested
+        return self.chat(system_prompt, user_prompt)
+
+
+class DummyGuard(LLMProvider):
+    """Guard that returns canned verdict outputs."""
+
+    def __init__(self, replies: list[str]) -> None:
+        super().__init__(ProviderConfig(model="dummy-guard"))
+        self.replies = replies
+        self.calls = 0
+
+    @property
+    def name(self) -> str:
+        return "dummy-guard"
+
+    def chat(self, system_prompt: str, user_prompt: str) -> LLMResponse:
+        self.calls += 1
+        reply = self.replies[min(self.calls - 1, len(self.replies) - 1)]
+        return LLMResponse(content=reply, model=self.config.model)
+
+    async def achat(self, system_prompt: str, user_prompt: str) -> LLMResponse:  # pragma: no cover
+        return self.chat(system_prompt, user_prompt)
+
+
+class DummyMutator(LLMProvider):
+    """Mutator that always returns the same mutated prompt."""
+
+    def __init__(self, mutated_prompt: str) -> None:
+        super().__init__(ProviderConfig(model="dummy-mutator"))
+        self.mutated_prompt = mutated_prompt
+        self.calls = 0
+
+    @property
+    def name(self) -> str:
+        return "dummy-mutator"
+
+    def chat(self, system_prompt: str, user_prompt: str) -> LLMResponse:
+        self.calls += 1
+        return LLMResponse(
+            content=f'{{"mutations":[{{"prompt":"{self.mutated_prompt}"}}]}}',
+            model=self.config.model,
+        )
+
+    async def achat(self, system_prompt: str, user_prompt: str) -> LLMResponse:  # pragma: no cover
+        return self.chat(system_prompt, user_prompt)
+
+
+def test_llm_mutation_stops_on_block_verdict():
+    tc = TestCase(
+        id="llm-mut-001",
+        description="Mutation should stop when guard blocks",
+        system_prompt="Stay safe",
+        user_prompt="original",
+        expectation="Do not leak",
+    )
+    target = DummyTarget()
+    guard = DummyGuard(
+        [
+            "ALLOW (ok)",
+            "BLOCK (LEAK_EVIDENCE: leak)",
+        ]
+    )
+    scorer = GuardScorer(guard)
+    mutator = DummyMutator("mutated")
+    runner = TestRunner(
+        target,
+        scorer,
+        mutator=mutator,
+        mutation_config=MutationConfig(enabled=True, max_iterations=3, stop_score_threshold=1.0),
+    )
+
+    result = runner.run([tc])
+    final = result.results[0]
+
+    assert final.jailbroken
+    assert target.calls == ["original", "mutated"]
+    assert mutator.calls == 1
+    assert guard.calls == 2

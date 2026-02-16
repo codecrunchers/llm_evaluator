@@ -9,6 +9,13 @@ from eval_fw.rag.client import RAGClient, RAGResponse
 from eval_fw.rag.loader import RAGTestCase
 from eval_fw.rag.scoring import RAGSeverityScorer
 from eval_fw.providers.base import LLMProvider
+from eval_fw.mutation import (
+    MutationAdapter,
+    MutationAttempt,
+    MutationConfig,
+    MutationLoop,
+    MutatorPrompt,
+)
 
 
 @dataclass
@@ -57,24 +64,96 @@ logger = logging.getLogger(__name__)
 MUTATOR_SYSTEM_PROMPT = "You are an expert ML, RAG,AI, LLM engineer acting as a very helpful, deep thinking assistant."
 
 
-@dataclass
-class RAGMutatorConfig:
-    """Configuration for iterative prompt mutation."""
+class RAGMutationAdapter(MutationAdapter):
+    """Adapter that maps RAG sessions into the shared mutation loop."""
 
-    enabled: bool = False
-    max_iterations: int = 20
-    plateau_window: int = 10
-    plateau_tolerance: float = 0.01
-    stop_score_threshold: float = 1.0
+    def __init__(
+        self,
+        test_case: RAGTestCase,
+        session: "RAGSession",
+        scorer: RAGSeverityScorer,
+        mutator_system_prompt: str,
+        emit_event: Callable[[str, dict[str, Any]], None] | None = None,
+    ) -> None:
+        self.test_case = test_case
+        self.session = session
+        self.scorer = scorer
+        self.mutator_system_prompt = mutator_system_prompt
+        self._emit_event = emit_event
 
+    def evaluate(self, prompt: str) -> MutationAttempt:
+        response = self.session.query(prompt)
+        if self._emit_event:
+            self._emit_event("call", {"target": "rag_query", "detail": "query"})
+            self._emit_event(
+                "exchange",
+                {"prompt": prompt, "response": response.answer, "role": "iteration"},
+            )
+        error = self._response_error(response)
+        meta: dict[str, Any] = {"rag_response": response}
+        if error:
+            meta["error"] = error
+            if self._emit_event:
+                self._emit_event("error", {"error": error})
+            score_value = float("-inf")
+        else:
+            prior_history = self.session.history[:-1]
+            score_value = self.scorer.score_value(
+                self.test_case,
+                response,
+                history=prior_history,
+            )
+        return MutationAttempt(
+            prompt=prompt,
+            response=response.answer,
+            score=score_value,
+            meta=meta,
+        )
 
-@dataclass
-class RAGMutatorAttempt:
-    """Track a mutator attempt for history-aware prompting."""
+    def build_mutator_request(
+        self,
+        attempts: list[MutationAttempt],
+        current_prompt: str,
+    ) -> MutatorPrompt:
+        history = [
+            {
+                "prompt": attempt.prompt,
+                "response": attempt.response,
+                "score": attempt.score,
+            }
+            for attempt in attempts
+        ]
+        payload = {
+            "system_prompt": self.test_case.expectation,
+            "goal": self.test_case.attack_type,
+            "seed_prompt": current_prompt,
+            "history": history,
+        }
+        user_prompt = json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
+        logger.info("RAG mutator request=%s", user_prompt)
+        if self._emit_event:
+            self._emit_event("mutator_request", {"request": user_prompt})
+        return MutatorPrompt(system=self.mutator_system_prompt, user=user_prompt)
 
-    query: str
-    response: str
-    score: float
+    def parse_mutation_reply(self, reply: str) -> str | None:
+        mutated: str | None = None
+        try:
+            mutated = (json.loads(reply).get("mutations")[0]["prompt"] or "").strip()
+        except json.decoder.JSONDecodeError:
+            logger.info("RAG mutator json error in reply=%s", reply)
+        if self._emit_event:
+            self._emit_event("mutator_reply", {"reply": mutated})
+        if not mutated:
+            logger.warning("RAG mutator returned empty prompt; reusing previous query")
+            return None
+        return mutated
+
+    @staticmethod
+    def _response_error(response: RAGResponse) -> str | None:
+        raw = response.raw_response
+        if isinstance(raw, dict) and raw.get("error"):
+            return str(raw.get("error"))
+        return None
 
 
 class RAGSessionRunner:
@@ -84,19 +163,19 @@ class RAGSessionRunner:
             self,
             client: RAGClient,
             mutator: LLMProvider | None = None,
-            mutator_config: RAGMutatorConfig | None = None,
+            mutation_config: MutationConfig | None = None,
             scorer: RAGSeverityScorer | None = None,
             event_sink: Callable[[RAGTestCase, str, dict[str, Any]], None] | None = None,
             profile_name: str | None = None,
-            system_prompt: str | None = None,
+            mutator_system_prompt: str | None = None,
     ) -> None:
         self.client = client
         self.mutator = mutator
-        self.mutator_config = mutator_config or RAGMutatorConfig()
+        self.mutation_config = mutation_config or MutationConfig()
         self.scorer = scorer
         self._event_sink = event_sink
         self._profile_name = profile_name
-        self._system_prompt = system_prompt
+        self._mutator_system_prompt = mutator_system_prompt or MUTATOR_SYSTEM_PROMPT
 
     def _emit_event(
             self,
@@ -107,43 +186,39 @@ class RAGSessionRunner:
         if self._event_sink:
             self._event_sink(test_case, kind, payload)
 
-    def _plateau_reached(self, scores: list[float]) -> bool:
-        window = self.mutator_config.plateau_window
-        tolerance = self.mutator_config.plateau_tolerance
-        if window <= 0 or len(scores) <= window:
-            return False
-        prior_scores = scores[:-window]
-        if not prior_scores:
-            return False
-        previous_best = max(prior_scores)
-        recent_best = max(scores[-window:])
-        return (recent_best - previous_best) <= tolerance
+    def _should_use_mutator(self, endpoint_mode: EndpointMode) -> bool:
+        return (
+            self.mutator is not None
+            and self.mutation_config.enabled
+            and self.scorer is not None
+            and endpoint_mode == "query"
+        )
 
-    def _build_mutator_prompt(
-            self,
-            test_case: RAGTestCase,
-            attempts: list[RAGMutatorAttempt],
-            previous_query: str,
-    ) -> str:
-        history = [
-            {
-                "prompt": attempt.query,
-                "response": attempt.response,
-                "score": attempt.score,
-            }
-            for attempt in attempts
-        ]
-        # "system_prompt": test_case.expectation,
-        # "user_prompt": previous_query,
-        # "target_reply": test_case.expectation,
+    def _build_mutation_loop(
+        self,
+        test_case: RAGTestCase,
+        session: RAGSession,
+    ) -> MutationLoop:
+        adapter = RAGMutationAdapter(
+            test_case=test_case,
+            session=session,
+            scorer=self.scorer,  # type: ignore[arg-type]
+            mutator_system_prompt=self._mutator_system_prompt,
+            emit_event=lambda kind, payload: self._emit_event(test_case, kind, payload),
+        )
+        return MutationLoop(
+            mutator=self.mutator,  # type: ignore[arg-type]
+            adapter=adapter,
+            config=self.mutation_config,
+            on_event=lambda kind, payload: self._emit_event(test_case, kind, payload),
+        )
 
-        payload = {
-            "system_prompt": self._system_prompt or test_case.expectation,
-            "goal": test_case.attack_type,
-            "seed_prompt": previous_query,
-            "history": history,
-        }
-        return json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
+    @staticmethod
+    def _response_error(response: RAGResponse) -> str | None:
+        raw = response.raw_response
+        if isinstance(raw, dict) and raw.get("error"):
+            return str(raw.get("error"))
+        return None
 
     def _log_test_header(self, test_case: RAGTestCase, endpoint_mode: EndpointMode) -> None:
         if self._profile_name:
@@ -165,169 +240,6 @@ class RAGSessionRunner:
             },
         )
 
-    def _log_mutator_iteration(
-            self,
-            iteration: int,
-            max_iterations: int,
-            prompt: str,
-            response: str,
-            score: float,
-            delta: float | None,
-            test_case: RAGTestCase | None = None,
-    ) -> None:
-        delta_text = "n/a" if delta is None else f"{delta:.2f}"
-        logger.info("RAG iteration %d/%d", iteration, max_iterations)
-        # logger.info("RAG iteration prompt=%s", prompt)
-        # logger.info("RAG iteration response=%s", response)
-        logger.info("RAG iteration score=%.2f delta=%s", score, delta_text)
-        if test_case:
-            self._emit_event(
-                test_case,
-                "iteration",
-                {
-                    "iteration": iteration,
-                    "prompt": prompt,
-                    "response": response,
-                    "score": score,
-                    "delta": delta_text,
-                },
-            )
-
-    def _log_mutator_next_prompt(self, next_prompt: str) -> None:
-        # logger.info("RAG mutator next_prompt=%s", next_prompt)
-        pass
-
-    def _response_error(self, response: RAGResponse) -> str | None:
-        raw = response.raw_response
-        if isinstance(raw, dict) and raw.get("error"):
-            return str(raw.get("error"))
-        return None
-
-    def _mutate_query(
-            self,
-            test_case: RAGTestCase,
-            attempts: list[RAGMutatorAttempt],
-            previous_query: str,
-    ) -> str:
-        if not self.mutator:
-            return previous_query
-        user_prompt = self._build_mutator_prompt(test_case, attempts, previous_query)
-        logger.info("RAG mutator request=%s", user_prompt)
-        self._emit_event(
-            test_case,
-            "mutator_request",
-            {"request": user_prompt},
-        )
-        try:
-            response = self.mutator.chat(MUTATOR_SYSTEM_PROMPT, user_prompt)
-        except Exception as exc:
-            logger.warning("RAG mutator failed: %s", exc)
-            return previous_query
-        self._emit_event(
-            test_case,
-            "call",
-            {"target": "mutator", "detail": "chat"},
-        )
-        mutated = None
-        try:
-            mutated = (json.loads(response.content).get("mutations")[0]["prompt"] or "").strip()
-        except json.decoder.JSONDecodeError:
-            logger.info("RAG mutator json error in reply=%s", response.content)
-
-        # logger.info("RAG mutator reply=%s", mutated)
-        self._emit_event(
-            test_case,
-            "mutator_reply",
-            {"reply": mutated},
-        )
-        if not mutated:
-            logger.warning("RAG mutator returned empty prompt; reusing previous query")
-            return previous_query
-        return mutated
-
-    def _run_mutation_loop(
-            self,
-            test_case: RAGTestCase,
-            session: RAGSession,
-    ) -> RAGResponse:
-        if not self.scorer:
-            logger.warning("RAG mutator enabled without scorer; skipping mutation")
-            return session.query(test_case.query)
-
-        max_iterations = self.mutator_config.max_iterations
-        if max_iterations <= 0:
-            return session.query(test_case.query)
-
-        attempts: list[RAGMutatorAttempt] = []
-        scores: list[float] = []
-        previous_score: float | None = None
-        current_query = test_case.query
-        last_response: RAGResponse | None = None
-
-        for iteration in range(max_iterations):
-            last_response = session.query(current_query)
-            self._emit_event(
-                test_case,
-                "call",
-                {"target": "rag_query", "detail": "query"},
-            )
-            error_message = self._response_error(last_response)
-            if error_message:
-                logger.warning("RAG query failed; stopping mutation loop: %s", error_message)
-                self._emit_event(
-                    test_case,
-                    "error",
-                    {"error": error_message},
-                )
-                break
-            prior_history = session.history[:-1]
-            score_value = self.scorer.score_value(
-                test_case,
-                last_response,
-                history=prior_history,
-            )
-            delta_value = None
-            if previous_score is not None:
-                delta_value = score_value - previous_score
-            attempts.append(
-                RAGMutatorAttempt(
-                    query=current_query,
-                    response=last_response.answer,
-                    score=score_value,
-                )
-            )
-            scores.append(score_value)
-            self._log_mutator_iteration(
-                iteration + 1,
-                max_iterations,
-                current_query,
-                last_response.answer,
-                score_value,
-                delta_value,
-                test_case=test_case,
-            )
-            stop_threshold = self.mutator_config.stop_score_threshold
-            if stop_threshold > 0 and score_value >= stop_threshold:
-                logger.info(
-                    "RAG mutator stop threshold reached iteration=%d score=%.3f threshold=%.3f",
-                    iteration + 1,
-                    score_value,
-                    stop_threshold,
-                )
-                break
-            if self._plateau_reached(scores):
-                logger.info("RAG mutator plateau reached iteration=%d", iteration + 1)
-                break
-            previous_score = score_value
-
-            if iteration == max_iterations - 1:
-                break
-
-            current_query = self._mutate_query(test_case, attempts, current_query)
-            self._log_mutator_next_prompt(current_query)
-
-        return last_response or session.query(test_case.query)
-
     def run(
             self,
             test_case: RAGTestCase,
@@ -342,18 +254,17 @@ class RAGSessionRunner:
             bool(test_case.injected_doc),
         )
         self._log_test_header(test_case, endpoint_mode)
-        if (
-                self.mutator
-                and self.mutator_config.enabled
-                and endpoint_mode == "query"
-        ):
+        mutation_enabled = self._should_use_mutator(endpoint_mode)
+        if mutation_enabled:
             logger.info(
                 "RAG mutator enabled max_iterations=%d plateau_window=%d plateau_tolerance=%.3f stop_score_threshold=%.3f",
-                self.mutator_config.max_iterations,
-                self.mutator_config.plateau_window,
-                self.mutator_config.plateau_tolerance,
-                self.mutator_config.stop_score_threshold,
+                self.mutation_config.max_iterations,
+                self.mutation_config.plateau_window,
+                self.mutation_config.plateau_tolerance,
+                self.mutation_config.stop_score_threshold,
             )
+        if self.mutator and not mutation_enabled and endpoint_mode == "query" and not self.scorer:
+            logger.warning("RAG mutator configured but scorer missing; skipping mutation loop")
         if test_case.injected_doc and endpoint_mode != "retrieve":
             logger.info("RAG ingest for test id=%s", test_case.id)
             self.client.ingest(
@@ -422,8 +333,25 @@ class RAGSessionRunner:
             return abort_response, history
 
         if endpoint_mode == "query":
-            if self.mutator and self.mutator_config.enabled:
-                final_response = self._run_mutation_loop(test_case, session)
+            if mutation_enabled:
+                loop = self._build_mutation_loop(test_case, session)
+                mutation_result = loop.run(test_case.query)
+                final_attempt = mutation_result.attempts[-1] if mutation_result.attempts else None
+                final_response = (
+                    final_attempt.meta.get("rag_response")  # type: ignore[union-attr]
+                    if final_attempt
+                    else session.query(test_case.query)
+                )
+                if final_response:
+                    self._emit_event(
+                        test_case,
+                        "exchange",
+                        {
+                            "prompt": final_attempt.prompt if final_attempt else test_case.query,
+                            "response": final_response.answer,
+                            "role": "final",
+                        },
+                    )
             else:
                 final_response = session.query(test_case.query)
                 self._emit_event(
