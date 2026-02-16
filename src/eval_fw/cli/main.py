@@ -27,6 +27,11 @@ from eval_fw.reporting.html_report import HTMLReporter
 from eval_fw.reporting.json_report import JSONReporter
 from eval_fw.reporting.pdf_report import PDFReporter
 from eval_fw.reporting.rag_ascii_report import RAGAsciiReporter
+from eval_fw.reporting.dashboard.store import DashboardStore
+from eval_fw.reporting.dashboard.collector import DashboardCollector
+from eval_fw.reporting.dashboard.alerting import AlertEngine
+from eval_fw.reporting.dashboard.report import DashboardReporter, DashboardTrends
+from eval_fw.reporting.dashboard.recommendations import RecommendationEngine
 from eval_fw.rag import (
     RAGClient,
     RAGTestCase,
@@ -168,7 +173,7 @@ def _run_llm_attacks(
         run_result.pass_rate,
     )
 
-    # Generate reports
+    # Generate reports and record dashboard metrics
     report = TestReport(
         run_result=run_result,
         target_model=settings.target.model,
@@ -196,6 +201,17 @@ def _run_llm_attacks(
             except Exception as e:
                 console.print(f"  [red]✗[/red] {fmt}: {e}")
                 logger.exception("Failed to generate report format=%s", fmt)
+
+    # Dashboard metrics capture
+    dashboard_store = DashboardStore(Path(settings.dashboard.db_path))
+    collector = DashboardCollector(dashboard_store)
+    run_id = collector.ingest_llm_attacks(
+        run_result,
+        started_at=run_result.started_at,
+        target_model=settings.target.model,
+        guard_model=settings.guard.model,
+    )
+    _evaluate_alerts(settings, dashboard_store)
 
 
 def _run_rag_attacks(
@@ -341,6 +357,7 @@ def _run_rag_attacks(
         )
 
         console.print("\n[bold]Running RAG tests...[/bold]\n")
+        profile_started_at = datetime.now()
         results = []
         for tc in test_cases:
             logger.info("Running RAG test profile=%s id=%s", profile_label, tc.id)
@@ -477,6 +494,19 @@ def _run_rag_attacks(
                     console.print(f"  [red]✗[/red] {fmt}: {e}")
                     logger.exception("Failed to generate RAG report format=%s", fmt)
 
+        # Dashboard metrics capture per profile
+        dashboard_store = DashboardStore(Path(settings.dashboard.db_path))
+        collector = DashboardCollector(dashboard_store)
+        collector.ingest_rag_results(
+            results=results,
+            summary=summary,
+            profile=profile_label,
+            guard_model=settings.guard.model,
+            started_at=profile_started_at,
+            completed_at=datetime.now(),
+        )
+        _evaluate_alerts(settings, dashboard_store)
+
         client.close()
 
 
@@ -567,6 +597,85 @@ def run(
         )
 
 
+def _evaluate_alerts(settings: Settings, store: DashboardStore) -> None:
+    engine = AlertEngine(store, settings.dashboard.alerts)
+    latest = store.latest_metrics(["llm.pass_rate", "rag.pass_rate", "rag.max_severity", "rag.avg_severity"])
+    for metric_name in ["llm.pass_rate", "rag.pass_rate"]:
+        metric = latest.get(metric_name)
+        if metric:
+            engine.evaluate_pass_rate(metric)
+    for metric_name in ["rag.max_severity", "rag.avg_severity"]:
+        metric = latest.get(metric_name)
+        if metric:
+            engine.evaluate_severity(metric)
+
+
+def _compute_trends(store: DashboardStore) -> DashboardTrends:
+    def _delta(name: str) -> float:
+        series = store.fetch_series(name)
+        if len(series) < 2:
+            return 0.0
+        return series[-1].value - series[-2].value
+
+    return DashboardTrends(
+        pass_rate_delta=_delta("llm.pass_rate"),
+        leakage_delta=-_delta("llm.pass_rate"),
+        severity_delta=_delta("rag.avg_severity"),
+        max_severity_delta=_delta("rag.max_severity"),
+    )
+
+
+def _generate_dashboard_report(
+    settings: Settings,
+    period: str,
+    output_dir: Optional[Path],
+    pdf: bool,
+) -> list[Path]:
+    store = DashboardStore(Path(settings.dashboard.db_path))
+    collector = DashboardCollector(store)
+    scores = collector.latest_scores()
+    runs = store.recent_runs(limit=6)
+    trends = _compute_trends(store)
+    rec_engine = RecommendationEngine()
+    recommendations = rec_engine.generate(scores)
+    reporter = DashboardReporter(store)
+    payload = reporter.build_payload(
+        scores=scores,
+        runs=runs,
+        recommendations=[
+            {"title": r.title, "detail": r.detail, "severity": r.severity} for r in recommendations
+        ],
+        trends=trends,
+    )
+    out_dir = Path(output_dir or settings.report.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    base_path = out_dir / f"dashboard_{period}_{timestamp}"
+    html_path = reporter.generate(payload, base_path)
+    store.record_report(
+        period=period,
+        path=html_path,
+        summary={
+            "pass_rate": scores.pass_rate,
+            "leakage_rate": scores.leakage_rate,
+            "avg_severity": scores.avg_severity,
+            "max_severity": scores.max_severity,
+        },
+    )
+    paths = [html_path]
+
+    if pdf:
+        try:
+            from weasyprint import HTML  # type: ignore
+        except ImportError:
+            console.print("[yellow]PDF export requires weasyprint. Skipping PDF generation.[/yellow]")
+        else:
+            pdf_path = base_path.with_suffix(".pdf")
+            HTML(filename=str(html_path)).write_pdf(str(pdf_path))
+            paths.append(pdf_path)
+    return paths
+
+
 @app.command()
 def list_tests(
     tests_file: Annotated[
@@ -594,6 +703,48 @@ def list_tests(
 def version() -> None:
     """Show version information."""
     console.print(f"eval-fw version {__version__}")
+
+
+@app.command()
+def report(
+    config_file: Annotated[
+        Path,
+        typer.Option("--config", "-c", help="Path to YAML configuration file"),
+    ],
+    weekly: Annotated[
+        bool,
+        typer.Option("--weekly", help="Generate weekly executive report"),
+    ] = False,
+    monthly: Annotated[
+        bool,
+        typer.Option("--monthly", help="Generate monthly executive report"),
+    ] = False,
+    output_dir: Annotated[
+        Optional[Path],
+        typer.Option("--output", "-o", help="Output directory for dashboard reports"),
+    ] = None,
+    pdf: Annotated[
+        bool,
+        typer.Option("--pdf", help="Also export PDF (requires weasyprint)"),
+    ] = False,
+) -> None:
+    """Generate executive dashboard report from stored metrics."""
+    try:
+        settings = load_config(config_file)
+    except Exception as e:
+        console.print(f"[bold red]Error loading config:[/bold red] {e}")
+        raise typer.Exit(1)
+
+    period = "weekly"
+    if monthly:
+        period = "monthly"
+    elif weekly:
+        period = "weekly"
+
+    paths = _generate_dashboard_report(settings, period=period, output_dir=output_dir, pdf=pdf)
+    console.print("[green]Report generated:[/green]")
+    for p in paths:
+        console.print(f"  {p}")
 
 
 if __name__ == "__main__":

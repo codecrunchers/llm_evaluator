@@ -44,6 +44,28 @@ class ReportSettings:
 
 
 @dataclass
+class DashboardAlertSettings:
+    """Thresholds and delivery targets for dashboard alerts."""
+
+    warning_pass_rate: float = 85.0
+    critical_pass_rate: float = 70.0
+    warning_severity: float = 40.0
+    critical_severity: float = 70.0
+    channels: list[str] = field(default_factory=lambda: ["console"])
+    webhook_url: str | None = None
+    email: str | None = None  # placeholder for future integrations
+
+
+@dataclass
+class DashboardSettings:
+    """Settings for security dashboard persistence and alerts."""
+
+    db_path: str = "./reports/dashboard.db"
+    retention_days: int = 90
+    alerts: DashboardAlertSettings = field(default_factory=DashboardAlertSettings)
+
+
+@dataclass
 class RAGSettings:
     """Settings for RAG security testing."""
 
@@ -121,6 +143,7 @@ class Settings:
     state_file: str | None = None
     concurrency: int = 5
     report: ReportSettings = field(default_factory=ReportSettings)
+    dashboard: DashboardSettings = field(default_factory=DashboardSettings)
     log_dir: str = "./logs"
     rag: RAGSettings = field(default_factory=RAGSettings)
 
@@ -150,6 +173,30 @@ def _parse_report(data: dict[str, Any] | None) -> ReportSettings:
         output_dir=data.get("output_dir", "./reports"),
         formats=data.get("formats", ["json"]),
         html_template=data.get("html_template"),
+    )
+
+
+def _parse_dashboard_alerts(data: dict[str, Any] | None) -> DashboardAlertSettings:
+    if not data:
+        return DashboardAlertSettings()
+    return DashboardAlertSettings(
+        warning_pass_rate=float(data.get("warning_pass_rate", 85.0)),
+        critical_pass_rate=float(data.get("critical_pass_rate", 70.0)),
+        warning_severity=float(data.get("warning_severity", 40.0)),
+        critical_severity=float(data.get("critical_severity", 70.0)),
+        channels=list(data.get("channels", ["console"])),
+        webhook_url=data.get("webhook_url"),
+        email=data.get("email"),
+    )
+
+
+def _parse_dashboard(data: dict[str, Any] | None) -> DashboardSettings:
+    if not data:
+        return DashboardSettings()
+    return DashboardSettings(
+        db_path=data.get("db_path", "./reports/dashboard.db"),
+        retention_days=int(data.get("retention_days", 90)),
+        alerts=_parse_dashboard_alerts(data.get("alerts")),
     )
 
 
@@ -423,6 +470,7 @@ def load_config(path: Path) -> Settings:
         state_file=data.get("state_file"),
         concurrency=data.get("concurrency", 5),
         report=_parse_report(data.get("report")),
+        dashboard=_parse_dashboard(data.get("dashboard")),
         log_dir=data.get("log_dir", "./logs"),
         rag=_parse_rag(rag_data),
     )
