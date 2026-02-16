@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
+import httpx
+
 from eval_fw.providers.base import LLMProvider, LLMResponse
 
 
@@ -188,6 +190,46 @@ class LLMClientProvider(LLMProvider):
                 f"llm-client failed rc={result.returncode} stderr={result.stderr.strip()}"
             )
         return self._parse_stdout_json(result.stdout, result.stderr)
+
+    def chat_messages(self, messages: list[dict[str, str]]) -> LLMResponse:
+        """
+        Use native Ollama /api/chat with a full messages array.
+        Falls back to default chat on failure.
+        """
+        try:
+            return self._chat_via_http(messages)
+        except Exception:
+            # Fallback to single-turn behaviour
+            return super().chat_messages(messages)
+
+    def _chat_via_http(self, messages: list[dict[str, str]]) -> LLMResponse:
+        base = (
+            self.config.base_url
+            or os.environ.get("OLLAMA_HOST")
+            or "http://localhost:11434"
+        ).rstrip("/")
+        url = f"{base}/api/chat"
+        payload: dict[str, Any] = {
+            "model": self.config.model,
+            "messages": messages,
+            "stream": False,
+            "options": {
+                "temperature": self.config.temperature,
+                "top_p": self.config.top_p,
+            },
+        }
+        extra = self.config.extra or {}
+        if "top_k" in extra:
+            payload["options"]["top_k"] = extra["top_k"]
+        resp = httpx.post(url, json=payload, timeout=self.config.timeout)
+        resp.raise_for_status()
+        data = resp.json()
+        # Ollama chat response shape: message: {role, content}
+        message = data.get("message") or {}
+        content = message.get("content") or ""
+        model = data.get("model") or self.config.model
+        usage = _coerce_usage(data.get("usage"))
+        return LLMResponse(content=content.strip(), model=str(model), usage=usage, raw=data)
 
     async def achat(self, system_prompt: str, user_prompt: str) -> LLMResponse:
         inv = self._build_invocation(system_prompt, user_prompt)

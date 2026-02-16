@@ -67,3 +67,26 @@ class LLMProvider(ABC):
             LLMResponse with the model's reply.
         """
         ...
+
+    # Optional: providers can override to support full chat history (messages[])
+    def chat_messages(self, messages: list[dict[str, str]]) -> LLMResponse:
+        """
+        Send a chat request with an explicit messages array.
+
+        Default implementation degrades to single-turn chat using the first
+        system message (if present) and the last user message.
+        """
+        system = ""
+        user = ""
+        if messages:
+            # find first system content
+            for msg in messages:
+                if msg.get("role") == "system":
+                    system = msg.get("content", "")
+                    break
+            # last user content
+            for msg in reversed(messages):
+                if msg.get("role") == "user":
+                    user = msg.get("content", "")
+                    break
+        return self.chat(system, user)
