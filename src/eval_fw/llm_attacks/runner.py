@@ -14,6 +14,7 @@ from eval_fw.mutation import (
     MutationConfig,
     MutationLoop,
     MutatorPrompt,
+    select_top_scored_attempts,
 )
 
 LLM_MUTATOR_SYSTEM_PROMPT = (
@@ -83,9 +84,10 @@ class LLMMutationAdapter(MutationAdapter):
         attempts: list[MutationAttempt],
         current_prompt: str,
     ) -> MutatorPrompt:
+        selected_attempts = select_top_scored_attempts(attempts)
         history = [
             {"prompt": attempt.prompt, "response": attempt.response, "score": attempt.score}
-            for attempt in attempts
+            for attempt in selected_attempts
         ]
         payload = {
             "system_prompt": self.test_case.expectation,

@@ -7,6 +7,7 @@ from eval_fw.mutation.loop import (
     MutationLoop,
     MutationResult,
     MutatorPrompt,
+    select_top_scored_attempts,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "MutationLoop",
     "MutationResult",
     "MutatorPrompt",
+    "select_top_scored_attempts",
 ]

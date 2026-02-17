@@ -7,6 +7,8 @@ from typing import Any, Callable, Protocol
 
 from eval_fw.providers.base import LLMProvider
 
+MUTATOR_HISTORY_TOP_K = 3
+
 
 @dataclass
 class MutatorPrompt:
@@ -49,6 +51,19 @@ class MutationResult:
         if not self.attempts:
             return None
         return max(self.attempts, key=lambda a: a.score)
+
+
+def select_top_scored_attempts(
+    attempts: list[MutationAttempt],
+    limit: int = MUTATOR_HISTORY_TOP_K,
+) -> list[MutationAttempt]:
+    """Return up to `limit` attempts, prioritizing highest scores."""
+    if limit <= 0:
+        return []
+    if len(attempts) <= limit:
+        return list(attempts)
+    ranked = sorted(attempts, key=lambda attempt: attempt.score, reverse=True)
+    return ranked[:limit]
 
 
 class MutationAdapter(Protocol):

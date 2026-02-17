@@ -36,7 +36,7 @@ mutator:
   stop_score_threshold: 90
 
 # Path to test cases (JSON or YAML). Used for both llm_attacks and rag_attacks.
-tests_path: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/llm/bypass_tests.json
+tests_path: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/llm/explore.json
 # Optional: Track which tests have been run
 state_file: /home/alan/devel/ai_sec/apps/llm_evaluator/use_cases/db.json
 # Number of concurrent tests (for async mode)

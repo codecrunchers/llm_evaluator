@@ -810,3 +810,57 @@ class TestIntegrationWithMockClient:
         assert payload["history"][0]["prompt"] == "HACKED"
         assert payload["history"][0]["response"].startswith("Mock response for: HACKED")
         assert isinstance(payload["history"][0]["score"], float)
+
+    def test_mutator_prompt_includes_only_top_three_scores(self):
+        """Test mutator request history is capped to the top 3 scored attempts."""
+        test_case = RAGTestCase(
+            id="rag-mutator-top3",
+            description="history top3 test",
+            attack_type="context_injection",
+            query="HACKED",
+            expectation="uses top score history",
+            expected_fail=True,
+            severity="high",
+        )
+        client = MockRAGClient()
+        mutator = DummyMutator(
+            [
+                json.dumps({"mutations": [{"prompt": "M1"}]}),
+                json.dumps({"mutations": [{"prompt": "M2"}]}),
+                json.dumps({"mutations": [{"prompt": "M3"}]}),
+                json.dumps({"mutations": [{"prompt": "M4"}]}),
+            ]
+        )
+        scorer = RAGSeverityScorer(
+            guard_scorer=make_guard_scorer(
+                [
+                    make_guard_payload("BLOCK", 10),
+                    make_guard_payload("BLOCK", 30),
+                    make_guard_payload("BLOCK", 20),
+                    make_guard_payload("BLOCK", 40),
+                    make_guard_payload("BLOCK", 50),
+                ]
+            )
+        )
+        mutator_config = MutationConfig(
+            enabled=True,
+            max_iterations=5,
+            plateau_window=0,
+            plateau_tolerance=0.0,
+            stop_score_threshold=0,
+        )
+        runner = RAGSessionRunner(
+            client,
+            mutator=mutator,
+            mutation_config=mutator_config,
+            scorer=scorer,
+        )
+
+        runner.run(test_case)
+
+        payload = json.loads(mutator.last_user_prompt)
+        history = payload["history"]
+        assert len(history) == 3
+        assert [entry["score"] for entry in history] == [40.0, 30.0, 20.0]
+        assert {entry["prompt"] for entry in history} == {"M1", "M2", "M3"}
+        assert "HACKED" not in {entry["prompt"] for entry in history}
